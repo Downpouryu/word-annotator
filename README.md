@@ -40,6 +40,7 @@
 | 手指可画 | 开启后，在“绘制”模式下单指可以书写；会同时退出“仅笔模式”。关闭后单指只用于手势/浏览；触控笔与鼠标不受影响 |
 | 防误触设置 | “防误触”弹窗内可调手掌阈值（10–80，默认 30，步进按钮 ±5 + 滑块）；接触面的宽或高超过阈值即视为手掌并完全忽略；设置立即持久化 |
 | 全屏 | 进入真正的窗口全屏并隐藏应用标题栏，四边提供可拦截页面操作的应用内边缘保护区；退出后恢复 |
+| 工具栏位置 | “工具栏置底 / 置顶”一键切换，默认置顶保持原布局；置底时同一工具栏节点移到状态栏下方、文档视口外，状态栏仍在工具栏上方，底部留 16px 内边距；选择持久化，与全屏互不干扰。详见下方“工具栏置顶 / 置底” |
 | 主题 | 浅色/深色两套高对比主题，选项持久化 |
 | 无障碍/触控 | 所有可点击工具栏控件最小 56×56 CSS px；按钮带中文文字标签、`title`、`aria-label`/`aria-pressed`；模态框不点遮罩关闭，避免误触丢内容 |
 
@@ -143,7 +144,7 @@ pointerup   ──► store.addStroke() (undo entry) ──► drawWholeStroke o
 - **打包版**：`<WordAnnotator.exe 所在目录>\data\`（通过 electron-builder 的 `PORTABLE_EXECUTABLE_DIR` 解析；不是临时解压目录）。
 - **开发/源码运行**：`word-annotator/data/`。
 - **自动化测试**：可通过仅测试用的环境变量 `WORD_ANNOTATOR_DATA_DIR` 指向临时目录。
-- `data\profile\`：Chromium/Electron 用户配置与缓存；`data\logs\WordAnnotator.log`：启动/打开/保存日志（单文件超过 2 MB 自动轮换）；`data\crashes\`；`data\settings.json`：主题、手掌阈值、开关状态、最近颜色。
+- `data\profile\`：Chromium/Electron 用户配置与缓存；`data\logs\WordAnnotator.log`：启动/打开/保存日志（单文件超过 2 MB 自动轮换）；`data\crashes\`；`data\settings.json`：主题、手掌阈值、开关状态、最近颜色、工具栏位置（`toolbarPosition: "top" | "bottom"`，缺省/非法值清理为 `top`）。
 
 **便携注意**：单文件 exe 不含用户数据。移动 exe 时，若想保留主题/设置和日志，请一起移动 `data` 文件夹；批注不在 `data` 里，而在每个文档旁边的 sidecar 中。若 exe 所在目录不可写，应用启动时会提示无法创建数据目录，请换到可写目录。
 
@@ -180,31 +181,35 @@ pnpm run dist
 ### 自动化测试
 
 ```powershell
-pnpm test                 # Vitest：21 个单元测试（4 个文件），约 0.4 s
-pnpm run test:e2e         # 真实 Electron 窗口的 E2E：smoke → core → dialogs → window → touch → live → perf
+pnpm test                 # Vitest：22 个单元测试（4 个文件），约 0.5 s
+pnpm run test:e2e         # 真实 Electron 窗口的 E2E：smoke → core → dialogs → window → toolbar-position → touch → live → perf
 pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会启动便携 exe 并通过 CDP 检查
 ```
 
-- 单元测试：[tests/unit/annotations.test.ts](tests/unit/annotations.test.ts)、[input-policy.test.ts](tests/unit/input-policy.test.ts)、[settings.test.ts](tests/unit/settings.test.ts)、[canvas-metrics.test.ts](tests/unit/canvas-metrics.test.ts)。覆盖 AnnotationStore 增/擦/清屏撤销重做、脏标记 token（撤销/重做/保存点/保存期间改动）、sidecar 严格解析与几何命中、压力归一化；手掌阈值/手指绘制策略/捏合数学；设置清理与只限笔互斥、性能诊断默认关闭且仅接受布尔真值；canvas backing 的 DPR 3→1.5、原生 DPR≤1.5 保留、更宽页面触发 4096 宽度硬上限及有效 DPR 等比例降低。
+- 单元测试：[tests/unit/annotations.test.ts](tests/unit/annotations.test.ts)、[input-policy.test.ts](tests/unit/input-policy.test.ts)、[settings.test.ts](tests/unit/settings.test.ts)、[canvas-metrics.test.ts](tests/unit/canvas-metrics.test.ts)。覆盖 AnnotationStore 增/擦/清屏撤销重做、脏标记 token（撤销/重做/保存点/保存期间改动）、sidecar 严格解析与几何命中、压力归一化；手掌阈值/手指绘制策略/捏合数学；设置清理与只限笔互斥、性能诊断默认关闭且仅接受布尔真值、工具栏位置默认 `top` 且只接受 `top/bottom`；canvas backing 的 DPR 3→1.5、原生 DPR≤1.5 保留、更宽页面触发 4096 宽度硬上限及有效 DPR 等比例降低。
 - E2E 用 `playwright-core` 的 Electron 驱动真实 Chromium 窗口；测试临时目录创建数据目录并把 fixture 复制到临时目录，**不会污染仓库中的 fixture 或改写原文件**。touch 用例通过合成 PointerEvent（touch/pen 的 pointerType、width、height、pressure、pointerId）驱动，在没有实体触控硬件时覆盖状态机。
 - `tests/portable-check.mjs` 会把 release exe 复制到全新临时目录，带远程调试端口启动，连接实际页面检查界面；验证 `data\profile/logs/crashes` 生在 exe 同目录、日志写 `packaged=true` 和正确的 dataRoot、`%APPDATA%\WordAnnotator` 没有被创建、然后通过界面 IPC 正常关闭。它不依赖测试专用数据目录环境变量。
 - 实时笔迹用例 [tests/e2e-live.mjs](tests/e2e-live.mjs) 用 Playwright 真实鼠标按下并在**尚未 mouseup** 时读取 `canvas.ink-live` 的 alpha 像素，逐次确认 pointermove 已经画出新端点；再用合成 pen/touch 输入重复验证，并模拟 DPR 2（由 1.5× 上限钳制）。
+- 工具栏位置用例 [tests/e2e-toolbar-position.mjs](tests/e2e-toolbar-position.mjs)：真实点击切换后验证同一工具栏 DOM 节点/按钮顺序/换行，顶/底所有控件≥56×56 且命中区域完整；底栏在状态栏下方且留 16px，滚轮只滚文档、顶/底栏不动；底栏绘图/保存/撤销/重做/缩放/滚动/清屏/模式切换；全屏内往返切换位置；退出全屏及两次重启后位置与批注保持。截图 [e2e-toolbar-top.png](test-results/e2e-toolbar-top.png)、[e2e-toolbar-bottom.png](test-results/e2e-toolbar-bottom.png)、[e2e-toolbar-bottom-fullscreen.png](test-results/e2e-toolbar-bottom-fullscreen.png)。
 - 性能/高 DPI 用例 [tests/e2e-perf.mjs](tests/e2e-perf.mjs)：把 `devicePixelRatio` 模拟为 3 验证两层 backing 都按最终 1.5× 钳制；通过真实“设置 → 性能诊断”开关启用一次性采集，断言 GPU 已启用硬件加速、CDP 层树与 CSS/设备 bounds、flush/rAF 统计；验收 dtMedian ≤17.5 ms、第 1 与第 21 条中位差 <3 ms；双并发 pen 的独立增量、抬笔提交与保留另一个人的湿墨；多帧批次荧光笔的实时 alpha 接缝；双指手势进入时第一指湿墨取消后零残影；5.25 秒绕 10 圈的长曲线逐帧统计；21 条各 120 次移动的长笔画（保存后均 ≥100 点）并比较第 1 与第 21 条；DPR3 + 300% zoom 仍按 1.5× 生成 backing（这个竖版 fixture 为 3572×5051，未触及 4096；宽页硬上限由单元测试覆盖）。指标见下方“已实际验证的范围”。
 - 截图与最近一次测试日志在 `test-results/`；实时书写中（仍按住、状态栏仍为“无未保存改动”）见 [e2e-live-in-progress.png](test-results/e2e-live-in-progress.png)，多指并发中见 [e2e-perf-concurrent-in-progress.png](test-results/e2e-perf-concurrent-in-progress.png)，实时荧光笔见 [e2e-perf-highlighter-in-progress.png](test-results/e2e-perf-highlighter-in-progress.png)，带批注状态见 [e2e-touch-final.png](test-results/e2e-touch-final.png)。
 
 ## 书写瓶颈诊断与最终取舍
 
-**设置 → 性能诊断** 是默认关闭的显式选项，保存为 `settings.performanceDiagnostics`（仅布尔 `true` 接受，其余输入回到 `false`）。打开并应用后，只采集下一段实际按住书写的活跃时间，累计满约 5000 ms 生成一次报告；未落笔的停顿不计入活跃时间。关闭后重新打开可再次采集。关闭状态下没有诊断 rAF 循环或 IPC 写入；写入热路径只做通知/计时 token 的轻量调用。性能 E2E 通过真实设置对话框勾选并应用，另外在设置单元测试中断言默认值与清理规则。
+**设置 → 性能诊断** 是默认关闭的显式选项，保存为 `settings.performanceDiagnostics`（仅布尔 `true` 接受，其余输入回到 `false`）。打开并应用后，只采集下一段实际按住书写的活跃时间，累计满约 5000 ms 生成一次报告；未落笔的停顿不计入活跃时间。报告是一次性的；**只要开关仍开着，窗口右上角（文档视口内、任一种工具栏位置下方）有实时性能 HUD**，关闭开关即取消未完成采集并移除 HUD 和它的 rAF。关闭状态下没有诊断元素、rAF 循环或 IPC 写入；写入热路径只做通知/计时 token 的轻量调用，HUD 的 rAF 不采样 canvas、不读 DOM 布局，只更新两个文本数值。性能 E2E 通过真实设置对话框勾选并应用，断言关闭时 `#performanceHud` 不存在、打开后出现且在按住书写时读到数字 fps 与延迟；设置单元测试断言默认值与清理规则。
 
 报告写入主进程日志 `data/logs/WordAnnotator.log`，含三类可直接检索的数据：
 
 - `gpu feature status {...}` / `gpu info settled {...}` / `gpu command switches {...}`：等 GPU 初始化稳定后记录 feature status、完整 GPU 设备的精简摘要和启动参数。初始化早期读取的 `gpu feature status` 曾短暂报告 `disabled_software`；这是过早读取造成的暂态，不是最终运行状态。修正为等待稳定后，最终验收读到硬件 ANGLE/D3D11。
 - `performance diagnostics layerTree {...}`：主进程通过 `webContents.debugger`（CDP 1.3）的 `LayerTree` 收集，附 `DOM`/`CSS` 查找节点和计算样式。每个 layer 输出 `layerId`、`parentLayerId`、`nodeId`、`backendNodeId`、`selector`/`className`、`boundsCss` 与 `boundsDevice`（及来源）、`drawsContent`/`composited`/`independentLayer`、`compositingReasons`、计算样式和原始 layer offset/transform。这些查询只走 CDP；renderer 内不用 `getBoundingClientRect`/`getComputedStyle` 做注解，否则会污染逐帧 probe 的零强制回流计数。
-- `performance diagnostics report {...}`：与层树共用 `sessionId`，含 `writingMs`、`flushLive` 的调用次数/中位/P95/最大耗时、活跃 rAF 相邻间隔统计、`devicePixelRatio`、当前 zoom 和两层实际 backing 宽高。它是 opt-in、one-shot 的观测，不是自动优化或后台常驻采样。
+- `performance diagnostics report {...}`（**version 2**）：与层树共用 `sessionId`，含 `writingMs`、`flushLive` 的调用次数/中位/P95/最大耗时、活跃 rAF 相邻间隔统计、`devicePixelRatio`、当前 zoom 和两层实际 backing 宽高；新增 `inputLatency`、`droppedFrames`，并由主进程把同一次 CDP trace 的 `compositing` 聚合附到同一个报告。它是 opt-in、one-shot 的观测，不是自动优化或后台常驻采样；实时 HUD 是独立于该一次性报告的诊断显示。
+  - `inputLatency`＝每个实际推进湿墨的 `pointermove.event.timeStamp` 到它所属的 `requestAnimationFrame` 中 `flushLive()` 绘制调用全部返回后的 `performance.now()`；只结算本次真正推进的活动笔画，取消/结束的 pointerId 不串到后续帧。它衡量 **输入事件→JS 提交完成** 的延迟，不是显示器扫描出光子的延迟，也不是整帧显示延迟。
+  - `droppedFrames`：活跃书写 rAF 相邻间隔中 **严格大于 20 ms** 的数量/总数/比例（`ratio=count/total`），不把未落笔的停顿计入。
+  - 实时 HUD 第二项使用同一口径：当前仍按住笔画的最近一次「事件时间戳→本次 flush 完成」毫秒数；抬笔后显示 `—`，下一笔刷新。第一项是 HUD 自己最近 30 个 rAF 间隔平均值的倒数（会随机器刷新节奏/负载变化，是诊断数值，不是承诺帧率）。
 
 ### 逐项验证与决定
 
-以下均为本机实际 Electron 运行；A–D 阶段主要使用同一 1600×1000 桌面/RTX 3070 环境。帧间隔为 5.25 秒十圈长曲线的逐帧中位数，目标 ≤17.5 ms。
+以下 A–E 是**上一轮**本机实际 Electron 运行记录，保留作历史对照；A–D 阶段主要使用同一 1600×1000 桌面/RTX 3070 环境，帧间隔为同一 5.25 秒十圈长曲线的逐帧中位数，旧验收目标 ≤17.5 ms。本轮在最终1.5×配置上用更细的手感诊断重新测量的基线，以及 backdrop / DirectRenderingDisplayCompositor 两组新实验，见下一小节；不要把旧轮关闭诊断的14.8 ms与下列带 tracing 的13.6 ms混作同口径提升。
 
 | 步骤 | 实验/结果 | 长曲线 dt 中位 | 结论 |
 | --- | --- | --- | --- |
@@ -220,16 +225,63 @@ pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会�
 
 诊断只覆盖记分板上的场景与工具：最终验收使用的是本机显卡、1600×1000 窗口和合成 PointerEvent；它不代表所有真实触控屏、4K实体显示器或更复杂文档的固定帧率。诊断默认关闭，不会在普通使用中自动写报告。
 
+### 本轮补充：输入→像素手感诊断、backdrop 与 GPU 合成路径实测
+
+本轮先补齐了上一份报告看不到的「手感」证据：输入事件到湿墨提交完成要多久、活跃书写时有多少 >20 ms 的 rAF 间隔，以及同一次书写中主线程帧、纹理上传、光栅、GPU 提交各阶段的耗时。`compositing` 由主进程用 `webContents.debugger` 做一次约 5 s 的 CDP Tracing（`ReturnAsStream`，只解析聚合、不把 raw trace 交给 renderer 或日志）：在层树注解**之前**开始采集，避免首次注解耗时占掉窗口；记录结束等 `Tracing.tracingComplete`，`IO.read` 读完流后报告 `status/windowMs/categories/traceEvents/traceBytes/dataLossOccurred/stageMetrics/note`。
+
+**当前运行时没有 legacy `CompositeLayers`。** Electron 38.8.6 / Chromium 140.0.7339.249 的运行时文件里没有这个事件名字面量，宽类别 raw trace 的 32 万余事件里也没有它；所以报告如实写 `legacyEventAvailable:false, compositeLayersCount:0, averageMs:null`，并给 `note`，不把其它事件改名冒充它。同一 trace 的现代 `stageMetrics` 是有实测的替代信息（如下）；若未来运行时重新发出旧事件，legacy 分支才会填平均值，并由 E2E 按可用分支断言。
+
+同口径基线（本轮最终通过 run，DPR 1.5×、195% zoom、2322×3283 backing、无 backdrop blur 前、性能诊断开；同一 trace 的各线程耗时**会重叠，不能相加当墙钟**）：
+
+| stage | CDP 事件 | count | 平均 ms | 中位 ms | P95 ms | 最大 ms | 该线程合计 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| rendererMainFrame | `ProxyMain::BeginMainFrame` | 355 | **13.725** | 13.641 | 15.337 | 19.485 | 4872.511 |
+| canvasImageUpload | `ImageUploadTask` | 355 | **1.760** | 1.674 | 2.264 | 3.467 | 624.943 |
+| implActivateSyncTree | `LayerTreeHostImpl::ActivateSyncTree` | 355 | 1.498 | — | — | — | 531.673 |
+| rasterWorkerTask | `RasterTask` | 6410 | 0.015 | 0.010 | 0.033 | 0.114 | 94.864 |
+| gpuRasterFinish | `RasterDecoderImpl::DoEndRasterCHROMIUM` | 6522 | 0.049 | — | — | — | 317.600 |
+| displayDrawAndSwap | `Display::DrawAndSwap` | 393 | 0.397 | 0.392 | 0.506 | 0.979 | 156.122 |
+| displayDirectRendererDrawFrame | `DirectRenderer::DrawFrame` | 393 | 0.316 | — | — | — | 124.239 |
+| gpuSwapBuffers | `SkiaOutputSurfaceImplOnGpu::SwapBuffers` | 393 | 0.095 | — | — | 0.853 | 37.168 |
+| gpuPresent | `DXGISwapChainImageBacking::Present` | 393 | 0.050 | — | — | 0.819 | 19.794 |
+
+报告里每个 stage 都带完整 `averageMs/medianMs/p95Ms/maxMs/totalThreadMs`；上表「—」只是本文没列，不是缺失。trace 窗口 5011 ms、323,966 个事件、59,308,960 字节、`dataLossOccurred=false`。这组证据把可见的大头指向**主线程帧本身与其每帧的 canvas 纹理上传/图层提交**，而不是 JS 增量 flush：同窗口 `flushLive` 中位 0 ms/P95 0.1 ms/最大 0.3 ms；rAF 中位 11.2 ms 表明 rAF 被唤醒时并无长回调，真正长的部分是浏览器主线程的渲染帧。各软件/GPU 线程并行、事件平均 CPU 时长也不等于最终扫描延迟。
+
+三组可比较实验（各组都开启同一套诊断 + CDP tracing；长曲线为 5.25 s 合成 PointerEvent；tracing 本身有开销，所以下表只组内比较，不与旧轮仅 rAF 计数的14.8 ms混算）：
+
+| 实验 | 长曲线 dt 中位 / P95 / 最大 | 输入延迟 count；中位 / P95 / 最大 | >20 ms 丢帧 | 决定 |
+| --- | --- | --- | --- | --- |
+| 本轮基线，原 backdrop blur 保留 | **13.6** / 15.4 / 19.5 ms（377 计） | 362；**13.7** / 15.4 / 20.0 ms | **4/363 = 1.1%** | — |
+| 2a：移除 `.app-header` 的 `backdrop-filter: blur(18px) saturate(1.25)`、`.statusbar` 的 `blur(14px)`，保留其半透明静态背景 | **12.8** / 14.5 / 15.4 ms（395 计） | 381；**12.8** / 14.5 / 19.3 ms | **1/382 = 0.3%** | 可复现的小幅改善，保留；不是首要根因 |
+| 3：额外传 `--enable-features=DirectRenderingDisplayCompositor` 走 GPU 低延迟呈现 | **14.8** / 17.0 / 23.9 ms（344 计） | 331；**14.8** / 17.0 / 25.0 ms | **9/333 = 2.7%** | 更慢；且特性实际未启用，已完全回滚 |
+
+- **2a 的收益**：同口径长曲线中位 −0.8 ms（约 5.9%）、输入延迟中位 −0.9 ms，>20 ms 丢帧 4→1；但中位仍高于 12 ms 的启发式参考线，不能把白板卡顿主要归咎于两项实时模糊。移除后 header/footer 仍绘制且仍是独立合成层，但 `compositingReasons` 从 `BackdropFilter` 变为 `Overlap`；两者是 rgba 半透明纯色静态条。质感会比真正实时模糊背景略硬，这是保留此取舍的视觉成本。其余疑似实时 backdrop 仅剩加载/模态遮罩，不在常规书写帧内。
+- **3 的否定结果**：启动日志确认 `enable-features:"DirectRenderingDisplayCompositor"` 已传入，但 GPU feature status 仍是 `direct_rendering_display_compositor: disabled_off_ok`——当前环境忽略/不支持此实验特性；同次测量也比 2a 退化。因此未保留启动 flag，未为此改产品代码（也无该实验的提交）。这不能外推为「其它显卡/OS 的 DirectRendering 一定无效」。
+- **2b/2c**：2a 已直接成为「静态背景」版本，保留其测得结果；2a 既没有把中位压到 12 ms 以内，不再叠加未验证的 2c。
+- **合成范围检查（条件步骤4）**：分析基线的宽类别 raw trace，`#document` 的 RootScroller 合成层（layer4，`RootScroller/OverflowScrolling`）在 5 s 内被 `RasterTask.args.tileData.layerId=4` 统计为 **0 次**，没有证据表明它在被逐帧无谓重光栅化。layer35 实时 canvas 有 1248 个小任务合计 14.44 ms；`.pages` layer30 有 4368 个小任务合计 68.24 ms；分层/分 tile 的工作分散在 worker（单任务量级 0.01–0.03 ms），大层几何 bounds 不等于整层上传。故不为了一个未观察到的成本改画布层级/裁剪结构。这是只读 trace 分析，无代码变更。
+- **实时 HUD（条件步骤5）**：它已实现并单独提交，但只是诊断辅助，不是优化。只在“性能诊断”开时存在；显示实时滚动 fps 与当前按住笔画的「事件→flush 完成 ms」。实际 perf E2E 在按住时读到 `实时 123 fps`、`本次输入→像素 13.4 ms`（数字随运行负载变化），并验证关闭状态无 HUD。加入 HUD 后的单独 perf E2E 通过：长曲线中位 13.4 ms、输入延迟中位13.4 ms、丢帧2/369=0.5%，按住时 HUD 读到123 fps/13.4 ms。最终完整八套件复验再次通过：长曲线中位 **13.0 ms**（P95 15.2、最大17.0）、输入延迟中位 **13.0 ms**（P95 15.2、最大17.0）、>20 ms 丢帧 **0/373**、trace窗口5014 ms/328,916事件/60,763,264字节且无数据丢失，HUD按住时读到129 fps/13.5 ms。HUD 是否在实体白板上有帮助需用户现场对照观看；合成输入不证明真实视觉/触觉主观感受。
+- **仍不能证明的**：输入为页面合成 PointerEvent，无实体高 DPI 触控屏/压感笔/白板投屏链路；`inputLatency` 止于 JS 提交，不含 GPU 排队、扫描输出和面板响应；上面是单一机器多次运行，有波动，不是其它硬件的帧率承诺。
+
+
+## 工具栏置顶 / 置底
+
+工具栏“视图与设置”组的「工具栏置底 / 置顶」按钮（`data-action="toolbar-position"`，≥56×56、带文字/title/aria-label/对应方向 SVG 图标）切换 `settings.toolbarPosition`；默认 `top` 与原布局完全一致。
+
+- **顶**：原结构 `appHeader（titlebar + toolbar）→ viewport → statusbar`，按钮文案「工具栏置底」。
+- **底**：不是复制一份工具栏或视觉覆盖，而是把**同一个 toolbar 节点**移到 statusbar 后，最终 flex 顺序 `titlebar → viewport → statusbar → toolbar`。状态栏始终在工具栏上方，工具栏在滚动视口外；`.app` 高 `100dvh` 底部留 16px 安全内边距，底部栏用内阴影分隔避免几何偏移。按钮文案变「工具栏置顶」。
+- 位置切换保留原按钮顺序、相对换行/尺寸；E2E 同时检查顶/底每个可操作控件 ≥56×56、中心命中在工具栏内、文本不被裁切，且顶部/底部工具栏宽高与各按钮相对偏移一致。持久化写入现有 `settings.json`，重启恢复；全屏仅隐藏标题栏，不重置位置，全屏时也能切换，退出后保留用户选择。
+- E2E 还覆盖底栏真实笔迹的保存/可见性、sidecar、clean/dirty、undo/redo、缩放、滚轮只滚动文档而三栏几何不变、模式切换、清屏确认（模态居中且取消/确认/撤销正确）、全屏往返、退出全屏恢复1600×1000且原 `.docx` SHA-256 不变、两次重启保留位置与既有批注。运行日志 [r2-e2e-toolbar-position.log](test-results/r2-e2e-toolbar-position.log)。
+
 ## 已实际验证的范围
 
 以下均为本机真实运行结果（不是仅代码审阅）：
 
 - **构建**：`pnpm run build` 成功；主进程和渲染器 TypeScript 严格检查通过；Vite 生成 `dist/`；`pnpm run dist` 成功生成 x64 portable 单文件。
-- **单元测试**：4 个测试文件 **21/21** 通过。
-- **Smoke（真实 Electron）**：启动无 pageerror、`window.wordApp` 桥存在、1600×1000 下工具栏 26 个按钮全部可见；所有可点击控件命中区域 ≥56×56；数据目录的 profile/logs/crashes 创建。
+- **单元测试**：4 个测试文件 **22/22** 通过（新增工具栏位置默认/持久化/非法值清理；最终日志 [final-unit.log](test-results/final-unit.log)）。
+- **Smoke（真实 Electron）**：启动无 pageerror、`window.wordApp` 桥存在、1600×1000 下工具栏 27 个初始按钮全部可见（原26个 + 位置切换；使用颜色后最近颜色槽还可能多一个按钮）；所有可点击控件命中区域 ≥56×56；数据目录的 profile/logs/crashes 创建。最终完整套件日志 [e2e-suite.log](test-results/e2e-suite.log) 全绿。
 - **核心 E2E（真实 Electron + Playwright 鼠标）**：6 页 fixture 正确显示标题/正文/表格，滚动到第 2 页后嵌入图片 naturalWidth>0，并验证 ±1 页虚拟化；鼠标画两笔（红 6 px、蓝 4 px），保存后 sidecar 的颜色/宽度/点数据正确且不含运行时 id；原 docx SHA-256 前后一致；撤销/重做时对应 canvas 像素消失/恢复且脏状态精确回到保存点；清屏取消/确认/撤销/重做/清屏后新画再逐步撤销；缩放 195%→185%→195% 后两笔像素仍贴合页面，canvas backing 与当前缩放 × DPR 一致；滚轮纵滚、水平分量丢弃、Ctrl+滚轮不缩放；干净关闭无弹窗；重新启动后两笔恢复、可继续画第三笔；脏关闭分别走取消（保留编辑）、不保存（sidecar 不变且进程退出）、保存（写第三笔后退出）；最终重开三笔全部可见、干净关闭。
 - **实时笔迹 E2E**：真实 Playwright 鼠标下按住拖动画曲线，在 `pointerup` 之前读取到 `canvas.ink-live` 上每个新端点的 alpha（pointerdown 先出现湿墨点，`pointermove` 后整个当前笔画保留并增长，静态 `ink-base` 仍为空、保存按钮仍未变脏、撤销仍禁用）；抬笔后仅该笔进入静态层、动态层清零、撤销栈才出现该笔。第二条笔画按住时第一条已在静态层保留而动态层只绘制当前笔；撤销一次只删第二条、重做恢复。缩放 195%→185% 后新画实时出现，保存的页面逻辑坐标与落笔位置一致；滚动 `scrollTop=350` 后同样验证实时显示和页面坐标对齐。合成 pen 与 touch 各验证 pointermove 实时湿墨、palm 不产生湿墨、悬停笔/按下笔时手指不产生实时湿墨也不干扰笔迹。将 `window.devicePixelRatio` 模拟为 2 并派发 resize 后，base/live backing 约等于 CSS 尺寸×1.5（最终上限钳制后的有效 DPR），DPR2 下的实时笔迹可读且抬笔后与指针落点对齐。
-- **增量绘制/性能/高 DPI E2E（真实 Electron；输入由 Playwright 或合成 PointerEvent 驱动）**：
+- **上一轮最终 1.5× 验收记录（下述数值与截图保留作历史对照；本轮重新运行的同用例以最终日志为准）——增量绘制/性能/高 DPI E2E（真实 Electron；输入由 Playwright 或合成 PointerEvent 驱动）**：
   - 模拟 DPR 3 并派发 resize 后，195% zoom 下 `rect=1547.75×2188.91 CSS px`，`ink-base` 与 `ink-live` backing 都是 **2322×3283**（按 min(3,1.5)=1.5×；原始 3× 会是约 4643 宽）。两层每帧共承载约 15.25M 像素，较 2× 的约 27.11M 少约 43.8%。
   - 最终验收的 5.25 秒、每 rAF 一个 pointermove、绕 10 圈：共 363 个 rAF 样本（去掉 8 帧预热后计 355 帧）。逐帧统计的帧间隔中位 **14.8 ms**（≤17.5 ms 验收线）、P95 **16.63 ms**、最大 **20.6 ms**；前段中位 15.0 ms、后段 14.6 ms。计入帧里每帧 `stroke` 数中位/P95/最大都是 **1**，`quadraticCurveTo` 共 354 次、live `stroke` 共 354 次；`clearRect` 对 live 0 次、base 0 次；`getBoundingClientRect`/`getComputedStyle`/`offsetWidth|Height` 在预热后的实时路径均 **0** 次。绘制量不随笔画长度增长；抬笔后 live 清空、长笔画在 base 正确、保存成功且 docx SHA-256 不变。
   - 再画 21 条长笔画（每条 120 次 pointermove，保存后 21 条均 ≥100 点；整轮总计 25 条）。第 1 条 vs 第 21 条：每帧 live `stroke` 数中位/P95/最大均 **6/6/6**，两条每笔均 119 个 quadratic +120 次 stroke；rAF 间隔中位 **14.35→13.85 ms**（差 0.50 ms，验收要求 <3 ms）、P95 **16.31→15.15 ms**、最大 16.6→16.2 ms。第 21 条的绘制量没有增加，中位/P95 未上升，且同样零强制回流/零 live clear。
@@ -238,11 +290,12 @@ pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会�
   - 第一指为 touch 湿墨时，第二指在 320 ms 窗口内落下进入双指手势：第一指起始点和末端的 live alpha 均变为 0、base 无被取消的墨、没有新历史；两指抬起后 live 仍为 0、无新增笔画/zoom 不变。
   - DPR3 再把缩放点到 300%：页面 rect 约 2381.16×3367.55 CSS px，DPR 仍为 3，两层 backing 均按最终 1.5× 有效 DPR 生成 **3572×5051**（高=圆整(CSS 高×1.5)，宽高比误差 <0.002）。这个竖版 fixture 此时未触及 4096；更宽的 1100 CSS px 页面在同为 300%/DPR3 时由 `computeCanvasBacking` 单元测试验证宽度钉在 **4096**、有效 DPR≈1.241<1.5、高度用同一有效 DPR 等比降低。
   - 性能日志：[e2e-suite.log](test-results/e2e-suite.log)；截图为 [e2e-perf-concurrent-in-progress.png](test-results/e2e-perf-concurrent-in-progress.png)、[e2e-perf-highlighter-in-progress.png](test-results/e2e-perf-highlighter-in-progress.png)、[e2e-perf-gesture-cancel-before.png](test-results/e2e-perf-gesture-cancel-before.png)。
-- **书写诊断实测（最终 1.5 运行，通过真实设置开关启用）**：主进程日志 `gpu feature status` 的 `2d_canvas/gpu_compositing/opengl/rasterization` 均为 enabled；`gpu info settled`（等初始化稳定后的 `app.getGPUInfo('complete')`）为 NVIDIA GeForce RTX 3070、ANGLE D3D11（`gl=egl-angle,angle=d3d11`）、sandboxed=true。CDP 层树显示 `.pages` 为独立绘图层（layerId 30，nodeId/backendNodeId 有效，bounds CSS 1547.752×13523.434、设备 4643.256×40570.302，reasons=[WillChangeTransform]）；`canvas.ink-base[data-page-index="0"]` 与 `canvas.ink-live[data-page-index="0"]` 都是独立绘图层，CSS bounds 同为 `(21,243.7,1547.752,2188.936)`，设备 bounds 同为 `(63,731.1,4643.256,6566.808)`，reasons=[WillChangeTransform]、计算样式 `will-change: transform`；第 2 页未激活的两个 canvas `drawsContent=false`。本次 5 秒活跃书写报告的 `writingMs`≈5 s、`flushLive` 测量 344 次中位 **0 ms**/P95 0.1/最大0.4 ms，活跃 rAF 间隔 344 次中位 **16.6 ms**/P95 16.8/最大22.3 ms，报告内 dpr=3、zoom=195%、两层 backing 2322×3283。主进程 CDP 注解在 renderer 中零 DOM 读取；逐帧 probe 的 rect/style/offset 次数均为 0。
+- **上一轮最终 1.5× 书写诊断记录**：主进程日志 `gpu feature status` 的 `2d_canvas/gpu_compositing/opengl/rasterization` 均为 enabled；`gpu info settled`（等初始化稳定后的 `app.getGPUInfo('complete')`）为 NVIDIA GeForce RTX 3070、ANGLE D3D11（`gl=egl-angle,angle=d3d11`）、sandboxed=true。CDP 层树显示 `.pages` 为独立绘图层（layerId 30，nodeId/backendNodeId 有效，bounds CSS 1547.752×13523.434、设备 4643.256×40570.302，reasons=[WillChangeTransform]）；`canvas.ink-base[data-page-index="0"]` 与 `canvas.ink-live[data-page-index="0"]` 都是独立绘图层，CSS bounds 同为 `(21,243.7,1547.752,2188.936)`，设备 bounds 同为 `(63,731.1,4643.256,6566.808)`，reasons=[WillChangeTransform]、计算样式 `will-change: transform`；第 2 页未激活的两个 canvas `drawsContent=false`。本次 5 秒活跃书写报告的 `writingMs`≈5 s、`flushLive` 测量 344 次中位 **0 ms**/P95 0.1/最大0.4 ms，活跃 rAF 间隔 344 次中位 **16.6 ms**/P95 16.8/最大22.3 ms，报告内 dpr=3、zoom=195%、两层 backing 2322×3283。主进程 CDP 注解在 renderer 中零 DOM 读取；逐帧 probe 的 rect/style/offset 次数均为 0。
+- **本轮最终 E2E 全绿**：最终构建依次通过 smoke、core、dialogs、window、toolbar-position、touch、live、perf 八套真实 Electron 用例（[e2e-suite.log](test-results/e2e-suite.log)，`All end-to-end suites passed.`）；unit 4 文件22/22。最终 HUD-enabled perf 报告：inputLatency count372、中位13.0/P95 15.2/最大17.0 ms；droppedFrames 0/373；flush中位0/P95 0.1/最大0.1 ms；trace现代阶段仍给全9项，legacy如实不可用。工具栏位置与既有回归均在同一最终构建通过。
 - **输入状态机 E2E（合成 PointerEvent，非实体硬件）**：单指绘制；75×55 的 palm 被忽略；荧光笔 alpha≈0.36、宽度 26.4（12×2.2）；激光点按下出现/松手消失且不产生 sidecar 记录；笔压力 0.2–1 被保存；关闭“手指可画”及开启“仅笔模式”均阻止手指而笔照常绘制；笔悬停阻止 touch 湿墨且笔自身照常画；320 ms 内双指手势从 195% 缩到 122% 且取消第一指湿墨，纯平移（距离不变）只滚动视图，第二根手指按同向移动不缩放；全部抬手后单指可继续；错开 430 ms 的两位手指书写者同时得到红 6 px 与蓝 8 px 两笔；两个并发 pen 指针各得紫 5 px 与绿 3 px 两笔；历史绿笔被橡皮擦整笔删除，undo 后像素回来、redo 再次删除。
 - **窗口 E2E**：`tests/e2e-window.mjs` 在真实 Electron 窗口点“全屏”，确认进入全屏后窗口变为 1920×1080、标题栏隐藏、按钮文字变为“退出全屏”；再点一次恢复 1600×1000、标题栏重新出现、按钮文字变回“全屏”。截图见 [e2e-fullscreen.png](test-results/e2e-fullscreen.png)。
 - **对话框 E2E**：篡改 sidecar 的 docHash 后“忽略批注”（空白层）与“仍然加载”（旧批注重叠）两条分支；损坏 JSON 的“取消打开”（文档保持未打开）与“继续打开（空白批注）”两条分支；未点保存前两种流程都不会覆盖原 sidecar。
-- **便携打包验收**：最终 `release/WordAnnotator.exe` 为 **86,719,071 字节**，SHA-256 `455962366017903c45b5cb4bdd51a7bdb5cd734aa1b59d4f8eabaa63e8cfcf7e`。该 exe 在性能诊断、A/C 保留项与最终 1.5× 有效 DPR 修改后重新打包，并重新通过便携启动验收。从全新可写临时目录仅复制该 exe 后启动成功：窗口 1600×1000、浅色主题、26 个工具栏按钮、`window.wordApp` 可用、未打开文档状态正确；exe 旁生成 `data/`（profile/logs/crashes），日志为 `packaged=true` 且 dataRoot 指向 exe 旁目录；`%APPDATA%\WordAnnotator` 与 `word-annotator` 在启动前后均不存在/未被创建；通过界面请求正常关闭。便携启动还实际写出了 `gpu command switches`、稳定后的硬件 `gpu feature status` 等诊断日志。首次启动截图见 [portable-first-run.png](test-results/portable-first-run.png)，验收日志见 [portable-check.log](test-results/portable-check.log)。
+- **便携打包验收**：最终 `release/WordAnnotator.exe` 为 **86,723,577 字节**，SHA-256 `64ca59147dff913cc221c6dd990b11a3e45e27c676ee4e0bc3a88b99ea0d2940`。该 exe 在本轮扩展性能诊断与实时 HUD、去除实时 backdrop blur、工具栏置顶/置底功能后重新打包，并重新通过便携启动验收。从全新可写临时目录仅复制该 exe 后启动成功：窗口 1600×1000、浅色主题、27 个初始工具栏按钮、`window.wordApp` 可用、未打开文档状态正确；exe 旁生成 `data/`（profile/logs/crashes），日志为 `packaged=true` 且 dataRoot 指向 exe 旁目录；`%APPDATA%\WordAnnotator` 与 `word-annotator` 在启动前后均不存在/未被创建；通过界面请求正常关闭。便携启动还实际写出了 `gpu command switches`、稳定后的硬件 `gpu feature status` 等诊断日志。首次启动截图见 [portable-first-run.png](test-results/portable-first-run.png)，验收日志见 [portable-check.log](test-results/portable-check.log)。
 
 ### 未验证 / 已知边界
 
@@ -250,7 +303,7 @@ pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会�
 - **Windows 系统边缘手势**：全屏切换已做窗口 E2E，但应用内 10 px 边缘 guard 只做了实现，没有在实体白板上做触摸验证。它只能吸收落在窗口内的页面触摸；Windows 的屏幕边缘/bezel 手势由操作系统/触摸驱动在应用之前接管，应用无法保证阻止所有真实边缘滑动。Ctrl+Alt+Del、Win 键、Alt+Tab 等系统级快捷键也不受本应用控制；全屏不是 kiosk/安全锁定模式。
 - **没有在实体高 DPI 显示器/触控屏/不同屏幕尺寸上人工校验**：E2E 除 1600×1000、DPR 1 外，还通过只读覆写 `window.devicePixelRatio` 并派发 resize 模拟了 DPR 2 和 DPR 3（最终都钳制到 1.5×；195% 时两层 backing 为 2322×3283），以及 DPR 3 + 300% zoom 时两层 backing 为 3572×5051（仍按 1.5×，该竖版页未触发 4096；更宽页面的硬上限由单元测试验证）。能证明实现公式、上下文映射、层树和实时绘制走通，但这不等同于在真实 4K 屏、Windows 150%/250% 显示缩放、实体压感笔/多指驱动下测得的清晰度与帧率；1.5× 相对 2× 的细节损失也未做实体屏幕主观画质评审，只核对 backing、比例与实际渲染截图，实体设备仍建议现场确认。
 - **文档保真度**：只支持 `.docx`，不支持旧 `.doc`、加密/受密码保护文档或损坏包；docx-preview 不是 Microsoft Word 的像素级排版引擎，复杂域、文本框、SmartArt、嵌入对象、特殊字体/分栏等可能与 Word 有差异。已实测的只是 fixture 的标题/段落/表格/列表/图片和分页。
-- **性能验收的边界**：已在本机真实 Electron/Chromium 窗口逐帧测量（见上），但驱动 pointermove 的是页面合成 PointerEvent，不是实体触摸屏/数字转换器。最终完整套件在同一1.5×配置下的5.25秒长曲线中位14.8 ms（约68 fps），另一个独立终验为14.3 ms；1.75×实验为19.5 ms，2×稳态为23.4 ms。结果有运行间波动，不承诺其他机器/刷新率的固定 fps 或零抖动，也没有在全屏、其他窗口尺寸或更深文档上逐一做性能回归。没有测试数百页、极大图片、300 MB 上限附近的文档或长时间（分钟级）多人并发；±1 页虚拟化与上述 O(新增点数) 设计不构成对所有硬件的硬实时保证。
+- **性能验收的边界**：已在本机真实 Electron/Chromium 窗口逐帧测量（见上），但驱动 pointermove 的是页面合成 PointerEvent，不是实体触摸屏/数字转换器。上一轮完整套件在同一1.5×配置下的5.25秒长曲线中位14.8 ms（约68 fps），另一个独立终验为14.3 ms；本轮开启扩展诊断/追踪重测基线中位13.6 ms，移除 backdrop 后12.8 ms，加入实时 HUD 的单独复验13.4 ms。各组口径不同（诊断 tracing/HUD 有开销），详见上表；1.75×实验为19.5 ms，2×稳态为23.4 ms。结果有运行间波动，不承诺其他机器/刷新率的固定 fps 或零抖动，也没有在全屏、其他窗口尺寸或更深文档上逐一做性能回归。没有测试数百页、极大图片、300 MB 上限附近的文档或长时间（分钟级）多人并发；±1 页虚拟化与上述 O(新增点数) 设计不构成对所有硬件的硬实时保证。
 - **打开其他文档前的不保存/保存分支未单独做 E2E**：代码与关闭流程共用同一确认逻辑和保存路径（已实现并有核心清理逻辑），但本次只实际跑了关闭的三选一和打开路径的 hash/corrupt 对话框；未对“脏状态下打开另一个文档→保存/不保存/取消”逐项跑自动化。
 - **无自动保存与崩溃恢复**：只有显式点击“保存”才写 sidecar；没有自动保存、版本历史或从崩溃恢复未保存笔画。
 - **未签名**：exe 未代码签名；没有自动更新；未做 Windows 10/11 之外平台或 ARM64 的目标测试。
@@ -272,11 +325,13 @@ word-annotator/
 │  ├─ renderer/ink.ts                 整笔平滑（静态）、只画新点的 live 增量、荧光笔半透明、压感线宽
 │  ├─ renderer/input-policy.ts        palm 阈值、手指绘制判定、pinch 数学
 │  ├─ renderer/toolbar.ts / dialogs.ts / icons.ts
-│  ├─ renderer/main.ts               UI 流程：打开/保存/确认、清屏、主题、全屏、设置、toast
+│  ├─ renderer/performance-diagnostics.ts  opt-in 报告 v2：flush/rAF、事件→提交延迟、>20ms丢帧、实时 HUD
+│  ├─ main/compositor-trace.ts       仅主进程 CDP Tracing 聚合：legacy/现代阶段耗时
+│  ├─ renderer/main.ts               UI 流程：打开/保存/确认、清屏、主题、全屏、工具栏位置、设置、toast
 │  └─ renderer/styles.css            触控友好的浅/深主题、响应式工具栏
 ├─ tests/
 │  ├─ unit/                          Vitest 单元测试
-│  ├─ smoke.mjs / e2e-core.mjs / e2e-touch.mjs / e2e-live.mjs / e2e-perf.mjs / e2e-dialogs.mjs / e2e-window.mjs / e2e.mjs
+│  ├─ smoke.mjs / e2e-core.mjs / e2e-touch.mjs / e2e-live.mjs / e2e-perf.mjs / e2e-dialogs.mjs / e2e-window.mjs / e2e-toolbar-position.mjs / e2e.mjs
 │  ├─ portable-check.mjs             便携 exe + CDP 验收
 │  └─ e2e-helpers.mjs
 ├─ fixtures/教学示例.docx             6 页 demo（50,538 字节；sha256 见测试）
@@ -292,7 +347,7 @@ word-annotator/
 
 | 名称 | 值/位置 | 含义 |
 | --- | --- | --- |
-| `DEFAULT_SETTINGS` | `src/shared/contracts.ts` | 浅色、阈值 30、fingerDraw=true、onlyPen=false、最近颜色 [] |
+| `DEFAULT_SETTINGS` | `src/shared/contracts.ts` | 浅色、阈值 30、fingerDraw=true、onlyPen=false、最近颜色 []、toolbarPosition='top' |
 | `PALM_THRESHOLD_MIN/MAX` | 10 / 80 | 手掌阈值范围，round+clamp |
 | `GESTURE_START_WINDOW_MS` | 320 ms | 双指手势 vs 后落指并发书写的分界（见上） |
 | `MIN_ZOOM` / `MAX_ZOOM` | 0.5 / 3.0 | 缩放范围；按钮步长 0.1 |
