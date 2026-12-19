@@ -31,6 +31,8 @@ const ICON_PATHS: Record<string, string> = {
   board: '<rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/><path d="m7 13 3-3 3 2 4-4"/><path d="M17 8h1v1"/>',
   page: '<path d="M6 2h8l4 4v16H6z"/><path d="M14 2v4h4M9 12h6M9 16h6"/>',
   zoom: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>',
+  toolbarBottom: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 14h18M8 18h8"/>',
+  toolbarTop: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 10h18M8 6h8"/>',
   circle: '<circle cx="12" cy="12" r="9"/>'
 };
 

@@ -1,4 +1,5 @@
 export type Theme = 'light' | 'dark';
+export type ToolbarPosition = 'top' | 'bottom';
 
 export interface AppSettings {
   theme: Theme;
@@ -9,6 +10,8 @@ export interface AppSettings {
   recentColors: string[];
   /** Opt-in one-shot capture of GPU, compositor, flush and rAF timings. */
   performanceDiagnostics: boolean;
+  /** Which edge of the app shell hosts the toolbar. */
+  toolbarPosition: ToolbarPosition;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -18,6 +21,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   onlyPen: false,
   recentColors: [],
   performanceDiagnostics: false,
+  toolbarPosition: 'top',
 };
 
 export const PALM_THRESHOLD_MIN = 10;
@@ -47,6 +51,7 @@ export function sanitizeSettings(input: unknown): AppSettings {
     onlyPen,
     recentColors: recent,
     performanceDiagnostics: raw.performanceDiagnostics === true,
+    toolbarPosition: raw.toolbarPosition === 'bottom' ? 'bottom' : 'top',
   };
 }
 

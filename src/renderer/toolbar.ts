@@ -1,4 +1,5 @@
 import { icon } from './icons';
+import type { ToolbarPosition } from '../shared/contracts';
 
 export interface PresetColor {
   value: string;
@@ -23,6 +24,31 @@ export const PRESET_COLORS: readonly PresetColor[] = [
 export function tbButton(action: string, iconName: string, label: string, extraClass = '', title = '', pressed = false): string {
   return '<button type="button" class="tb-btn ' + extraClass + '" data-action="' + action + '" title="' + (title || label) + '"' +
     (pressed ? ' aria-pressed="false"' : '') + '>' + icon(iconName, 22) + '<span>' + label + '</span></button>';
+}
+
+/** Label/icon describe the action (target position), not the current state. */
+export function toolbarPositionAction(position: ToolbarPosition): { label: string; iconName: 'toolbarBottom' | 'toolbarTop'; title: string } {
+  return position === 'top'
+    ? { label: '工具栏置底', iconName: 'toolbarBottom', title: '把工具栏移动到窗口底部，状态栏保持在工具栏上方' }
+    : { label: '工具栏置顶', iconName: 'toolbarTop', title: '把工具栏移回窗口顶部，位于文档视口上方' };
+}
+
+export function nextToolbarPosition(position: ToolbarPosition): ToolbarPosition {
+  return position === 'top' ? 'bottom' : 'top';
+}
+
+export function toolbarPositionButtonMarkup(position: ToolbarPosition): string {
+  const action = toolbarPositionAction(position);
+  return tbButton('toolbar-position', action.iconName, action.label, 'tb-btn-position', action.title);
+}
+
+/** Refresh icon, visible Chinese action label, title and accessible name in place. */
+export function updateToolbarPositionButton(button: HTMLButtonElement, position: ToolbarPosition): void {
+  const action = toolbarPositionAction(position);
+  button.innerHTML = icon(action.iconName, 22) + '<span>' + action.label + '</span>';
+  button.title = action.title;
+  button.setAttribute('aria-label', action.label);
+  button.dataset.toolbarTarget = nextToolbarPosition(position);
 }
 
 function swatchMarkup(color: PresetColor): string {
@@ -82,6 +108,7 @@ export function buildToolbarHtml(): string {
     '</div>',
     '<div class="tb-group" role="group" aria-label="视图与设置">',
       tbButton('fullscreen', 'fullscreen', '全屏', '', '进入全屏模式，隐藏标题栏和任务栏，扩大书写面积', true),
+      toolbarPositionButtonMarkup('top'),
       tbButton('theme', 'moon', '深色主题', '', '切换浅色 / 深色主题', false,),
       tbButton('settings', 'sliders', '防误触', '', '触控与防误触设置：手掌接触面积阈值'),
     '</div>',

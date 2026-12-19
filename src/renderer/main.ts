@@ -6,6 +6,7 @@ import {
   sanitizeSettings,
   type AppSettings,
   type LoadedDocument,
+  type ToolbarPosition,
 } from '../shared/contracts';
 import {
   AnnotationStore,
@@ -17,7 +18,7 @@ import { DocumentView, MAX_ZOOM, MIN_ZOOM } from './document-view';
 import { DrawingController, type DrawingConfig, type DrawingMutation, type DrawingTool, type InteractionMode } from './drawing-controller';
 import { ModalHost, modalFragment, modalNote, modalParagraph } from './dialogs';
 import { brandMarkup, icon } from './icons';
-import { buildToolbarHtml, DEFAULT_INK, PRESET_COLORS, RECENT_SLOT_COUNT, recentInnerMarkup } from './toolbar';
+import { buildToolbarHtml, DEFAULT_INK, nextToolbarPosition, PRESET_COLORS, RECENT_SLOT_COUNT, recentInnerMarkup, updateToolbarPositionButton } from './toolbar';
 import { setPerformanceDiagnosticsEnabled } from './performance-diagnostics';
 
 type UnsavedDecision = 'save' | 'discard' | 'cancel';
@@ -34,6 +35,8 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 
 const app = byId<HTMLDivElement>('app');
+const appHeader = byId<HTMLElement>('appHeader');
+const statusbar = byId<HTMLElement>('statusbar');
 const toolbar = byId<HTMLElement>('toolbar');
 const titlebar = byId<HTMLDivElement>('titlebar');
 const brandMark = byId<HTMLSpanElement>('brandMark');
@@ -98,6 +101,7 @@ const btnZoomIn = toolbarButton('zoom-in');
 const btnOnlyPen = toolbarButton('only-pen');
 const btnFingerDraw = toolbarButton('finger-draw');
 const btnFullscreen = toolbarButton('fullscreen');
+const btnToolbarPosition = toolbarButton('toolbar-position');
 const btnTheme = toolbarButton('theme');
 const btnSettings = toolbarButton('settings');
 const toolButtons: Record<DrawingTool, HTMLButtonElement> = {
@@ -175,6 +179,30 @@ function applyTheme(theme: AppSettings['theme']): void {
   btnTheme.innerHTML = icon(dark ? 'sun' : 'moon', 22) + '<span>' + (dark ? '浅色主题' : '深色主题') + '</span>';
   btnTheme.title = dark ? '切换到浅色主题' : '切换到深色主题';
   btnTheme.setAttribute('aria-label', btnTheme.title);
+}
+
+/**
+ * Top keeps the original header > toolbar > viewport > statusbar structure.
+ * Bottom actually moves the same toolbar node after the statusbar: viewport >
+ * statusbar > toolbar, with the toolbar outside the scrolling document area.
+ * Fullscreen only hides the titlebar, so this choice is preserved there too.
+ */
+function applyToolbarPosition(position: ToolbarPosition): void {
+  settings.toolbarPosition = position;
+  app.dataset.toolbarPosition = position;
+  if (position === 'bottom') {
+    if (toolbar.parentElement !== app) statusbar.insertAdjacentElement('afterend', toolbar);
+  } else if (toolbar.parentElement !== appHeader) {
+    appHeader.appendChild(toolbar);
+  }
+  updateToolbarPositionButton(btnToolbarPosition, position);
+}
+
+function toggleToolbarPosition(): void {
+  const next = nextToolbarPosition(settings.toolbarPosition);
+  applyToolbarPosition(next);
+  persistSettings();
+  showToast(next === 'bottom' ? '工具栏已置底' : '工具栏已置顶', 'info', 1400);
 }
 
 function updateWindowControlsUi(): void {
@@ -832,6 +860,7 @@ function attachUiListeners(): void {
       case 'only-pen': toggleOnlyPen(); break;
       case 'finger-draw': toggleFingerDraw(); break;
       case 'fullscreen': void handleFullscreenClick(); break;
+      case 'toolbar-position': toggleToolbarPosition(); break;
       case 'theme': toggleTheme(); break;
       case 'settings': void openSettingsDialog(); break;
       default: break;
@@ -929,6 +958,7 @@ async function loadInitialState(): Promise<void> {
     settings = { ...DEFAULT_SETTINGS, recentColors: [] };
   }
   applyTheme(settings.theme);
+  applyToolbarPosition(settings.toolbarPosition);
   setPerformanceDiagnosticsEnabled(settings.performanceDiagnostics);
   updateUi();
   try {
@@ -965,6 +995,7 @@ controller = new DrawingController({
 
 attachUiListeners();
 applyTheme(settings.theme);
+applyToolbarPosition(settings.toolbarPosition);
 setPerformanceDiagnosticsEnabled(settings.performanceDiagnostics);
 applyFullscreenUi();
 updateWindowControlsUi();

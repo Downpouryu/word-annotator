@@ -28,6 +28,15 @@ describe('settings sanitizer', () => {
     expect(sanitizeSettings({ performanceDiagnostics: true }).performanceDiagnostics).toBe(true);
   });
 
+  it('defaults toolbar position to top and persists only valid bottom/top choices', () => {
+    expect(DEFAULT_SETTINGS.toolbarPosition).toBe('top');
+    expect(sanitizeSettings({}).toolbarPosition).toBe('top');
+    expect(sanitizeSettings({ toolbarPosition: 'bottom' }).toolbarPosition).toBe('bottom');
+    expect(sanitizeSettings({ toolbarPosition: 'top' }).toolbarPosition).toBe('top');
+    expect(sanitizeSettings({ toolbarPosition: 'left' }).toolbarPosition).toBe('top');
+    expect(sanitizeSettings({ toolbarPosition: true }).toolbarPosition).toBe('top');
+  });
+
   it('keeps at most four distinct valid lowercase colours, newest first', () => {
     expect(sanitizeSettings({ recentColors: ['#AABBCC', '#aabbcc', 'red', '#112233', '#445566', '#778899', '#99aabb'] }).recentColors)
       .toEqual(['#aabbcc', '#112233', '#445566', '#778899']);
