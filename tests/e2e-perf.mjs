@@ -408,8 +408,9 @@ try {
   assert.ok(diagnosticReport.flush.medianMs < 6, 'JS flush median stays under the 6ms reference: ' + diagnosticReport.flush.medianMs);
   assert.ok(diagnosticReport.raf.count >= 100, 'adjacent rAF intervals were collected: ' + diagnosticReport.raf.count);
   assert.equal(diagnosticReport.version, 2, 'diagnostics report includes the feel-oriented metrics');
-  assert.ok(diagnosticReport.inputLatency && diagnosticReport.inputLatency.count >= 100, 'pointermove timestamps were paired with their completed rAF flush: ' + JSON.stringify(diagnosticReport.inputLatency));
+  assert.ok(diagnosticReport.inputLatency && diagnosticReport.inputLatency.count >= 100, 'pointermove timestamps were paired with their completed incremental flush: ' + JSON.stringify(diagnosticReport.inputLatency));
   assert.ok(diagnosticReport.inputLatency.medianMs >= 0 && diagnosticReport.inputLatency.maxMs >= diagnosticReport.inputLatency.p95Ms && diagnosticReport.inputLatency.p95Ms >= diagnosticReport.inputLatency.medianMs, 'input latency summary is ordered and non-negative');
+  assert.ok(diagnosticReport.inputLatency.medianMs <= 4, 'event->completed flush median is now within the 4ms touch-response target, got ' + diagnosticReport.inputLatency.medianMs + 'ms');
   assert.equal(diagnosticReport.droppedFrames.thresholdMs, 20);
   assert.equal(diagnosticReport.droppedFrames.total, diagnosticReport.raf.count, 'dropped-frame denominator is every active rAF interval');
   assert.ok(diagnosticReport.droppedFrames.count >= 0 && diagnosticReport.droppedFrames.count <= diagnosticReport.droppedFrames.total);

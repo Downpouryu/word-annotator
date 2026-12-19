@@ -605,6 +605,9 @@ async function handleClearClick(): Promise<void> {
 }
 
 async function saveCurrentDoc(showSuccessToast: boolean): Promise<boolean> {
+  // A pointerup commit is deferred to rAF. Flush it before capturing the save
+  // point/serialising so a quick save never drops the just-finished stroke.
+  controller.flushPendingCommits();
   if (!currentDoc || saving) return false;
   const doc = currentDoc;
   saving = true;
@@ -644,6 +647,7 @@ async function handleSaveClick(): Promise<void> {
 
 function handleZoom(delta: number): void {
   if (!currentDoc) return;
+  controller.flushPendingCommits();
   view.zoomBy(delta);
   updateUi();
 }
@@ -679,6 +683,7 @@ async function handleOpenDialog(): Promise<void> {
 }
 
 async function openDocumentPath(filePath: string): Promise<void> {
+  controller.flushPendingCommits();
   if (!isDocxPath(filePath)) {
     await showErrorDialog('无法打开文档', '只支持 .docx 格式的 Word 文档。', '不支持旧版 .doc 或其他文件类型。');
     return;
@@ -771,6 +776,7 @@ async function openDocumentPath(filePath: string): Promise<void> {
 }
 
 async function handleCloseRequested(): Promise<void> {
+  controller.flushPendingCommits();
   if (closingFlowActive) return;
   if (modalHost.isOpen || loading || opening || saving) {
     pendingCloseAfterBusy = true;

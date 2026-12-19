@@ -220,6 +220,39 @@ export function drawLiveStrokeIncrement(ctx: CanvasRenderingContext2D, stroke: S
   return count;
 }
 
+/**
+ * On pointerup a pen's live prefix already reaches the midpoint before the last
+ * sample. Append only the remaining half-piece (same pressure width/control
+ * point as drawWholeStroke) so the wet ink reaches the pointer immediately.
+ * Opaque pens can append onto ink-live; highlighters must be redrawn as one path
+ * so their translucent joins do not darken (controller handles that case).
+ */
+export function drawLiveStrokeFinalTail(ctx: CanvasRenderingContext2D, stroke: Stroke): void {
+  const points = stroke.points;
+  const count = points.length;
+  if (stroke.tool !== 'pen' || count < 2) return;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = stroke.color;
+  ctx.fillStyle = stroke.color;
+  const last = points[count - 1];
+  const previous = points[count - 2];
+  const midX = (previous[0] + last[0]) / 2;
+  const midY = (previous[1] + last[1]) / 2;
+  ctx.beginPath();
+  ctx.moveTo(midX, midY);
+  if (count === 2) {
+    ctx.lineWidth = (widthForPoint(stroke, previous) + widthForPoint(stroke, last)) / 2;
+    ctx.lineTo(last[0], last[1]);
+  } else {
+    ctx.lineWidth = widthForPoint(stroke, last);
+    ctx.quadraticCurveTo(last[0], last[1], last[0], last[1]);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function drawStrokeToContext(ctx: CanvasRenderingContext2D, stroke: Stroke): void {
   if (stroke.tool === 'highlighter') drawWholeStroke(ctx, stroke);
   else drawWholeStroke(ctx, stroke);

@@ -1,7 +1,7 @@
 import { renderAsync } from 'docx-preview';
 import { clamp, type AnnotationStore, type Stroke } from './annotations';
 import type { LoadedDocument } from '../shared/contracts';
-import { clearCanvas, drawLiveStrokeIncrement, drawWholeStroke } from './ink';
+import { clearCanvas, drawLiveStrokeFinalTail, drawLiveStrokeIncrement, drawWholeStroke } from './ink';
 import { computeCanvasBacking } from './canvas-metrics';
 
 export interface ViewElements {
@@ -461,6 +461,31 @@ export class DocumentView {
     // double-composites a translucent highlighter over the already drawn tail.
     for (const stroke of live) drawLiveStrokeIncrement(record.liveCtx, stroke, 0);
     this.onLiveLayerRebuilt?.(record.index);
+  }
+
+  /** Synchronously finish the visible pen tail on pointerup; the static commit is deferred. */
+  finishLiveStrokeToEndpoint(pageIndex: number, stroke: Stroke): void {
+    const record = this.records[pageIndex];
+    if (!record?.loaded || !record.liveCtx) return;
+    this.configureContexts(record);
+    drawLiveStrokeFinalTail(record.liveCtx, stroke);
+  }
+
+  /**
+   * Highlighter pointerup: repaint ink-live with the just-finished stroke complete
+   * at its endpoint, in original z-order, as one translucent path. Active strokes
+   * keep their prefix-only live geometry. No store/history/base-layer work here.
+   */
+  redrawLiveLayerWithFinished(pageIndex: number, orderedStrokes: readonly Stroke[], finished: Stroke): void {
+    const record = this.records[pageIndex];
+    if (!record?.loaded || !record.liveCtx || !record.liveCanvas) return;
+    this.configureContexts(record);
+    clearCanvas(record.liveCtx, record.liveCanvas);
+    for (const stroke of orderedStrokes) {
+      if (stroke === finished) drawWholeStroke(record.liveCtx, stroke);
+      else drawLiveStrokeIncrement(record.liveCtx, stroke, 0);
+    }
+    this.onLiveLayerRebuilt?.(pageIndex);
   }
 
   /** Incremental live ink: append the new quadratic pieces for one active stroke. */

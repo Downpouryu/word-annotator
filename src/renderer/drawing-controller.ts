@@ -59,6 +59,12 @@ interface LiveStroke {
   lastPaintedIndex: number;
 }
 
+interface PendingStrokeCommit {
+  store: AnnotationStore;
+  pageIndex: number;
+  stroke: Stroke;
+}
+
 function mapClientToPage(mapping: PageInputMapping, clientX: number, clientY: number): { x: number; y: number } {
   return {
     x: clamp((clientX - mapping.left) * mapping.scaleX, 0, mapping.pageWidth),
@@ -113,6 +119,8 @@ const MIN_POINT_DISTANCE = 0.6;
  * writing is treated as a second, independent writer for multi-touch drawing.
  */
 const GESTURE_START_WINDOW_MS = 320;
+/** Minimum interval between synchronous incremental flushes; fast input falls back to rAF coalescing. */
+const LIVE_FLUSH_INTERVAL_MS = 4;
 
 function pointerKind(event: PointerEvent): PointerKind {
   return event.pointerType === 'pen' || event.pointerType === 'touch' ? event.pointerType : 'mouse';
@@ -141,6 +149,9 @@ export class DrawingController {
   private readonly pageLive = new Map<number, LiveStroke[]>();
   private readonly dirtyLivePages = new Set<number>();
   private liveRaf = 0;
+  private lastLiveFlushAt = -Infinity;
+  private pendingCommits: PendingStrokeCommit[] = [];
+  private pendingCommitRaf = 0;
 
   private readonly erasers = new Map<number, EraserPointer>();
   private readonly lasers = new Map<number, LaserPointer>();
@@ -616,9 +627,13 @@ export class DrawingController {
     const list = this.pageLive.get(record.index) ?? [];
     list.push(live);
     this.pageLive.set(record.index, list);
-    this.dirtyLivePages.add(record.index);
     notifyLiveStrokeStarted();
-    this.scheduleLiveFlush();
+    // First ink is synchronous: no rAF wait on pointerdown. Reuse the exact
+    // incremental painter at index 0 (opaque pen: pressure-width round dot;
+    // lastPaintedIndex=1). Highlighter produces no live dot and logically
+    // consumes its single point exactly as a first rAF flush did.
+    live.lastPaintedIndex = this.view.appendLiveInk(record.index, stroke, 0);
+    this.lastLiveFlushAt = performance.now();
     this.syncProtectedPages();
     void isTouch;
   }
@@ -648,7 +663,7 @@ export class DrawingController {
     if (added) {
       this.dirtyLivePages.add(live.pageIndex);
       queueLiveInputTimestamp(live.pointerId, event.timeStamp);
-      this.scheduleLiveFlush();
+      this.flushLiveSoon();
     }
   }
 
@@ -671,8 +686,29 @@ export class DrawingController {
     if (this.liveRaf) return;
     this.liveRaf = requestAnimationFrame(() => {
       this.liveRaf = 0;
+      if (this.dirtyLivePages.size === 0) return;
+      // Coalescing rAF paint: do not move the synchronous-rate timestamp here.
+      // Otherwise an input arriving right after every rAF would always look <4ms
+      // old and could starve synchronous flushes forever; only a sync paint updates it.
       this.flushLive();
     });
+  }
+
+  /** ≥4 ms since the last paint: flush in the input event. Faster input coalesces into rAF. */
+  private flushLiveSoon(): void {
+    if (!this.liveRaf && performance.now() - this.lastLiveFlushAt >= LIVE_FLUSH_INTERVAL_MS) {
+      this.flushLive();
+      this.lastLiveFlushAt = performance.now();
+      return;
+    }
+    this.scheduleLiveFlush();
+  }
+
+  /** Pointerup barrier: paint any queued incremental prefix now, cancel the redundant rAF. */
+  private flushPendingLivePrefix(): void {
+    if (this.liveRaf) { cancelAnimationFrame(this.liveRaf); this.liveRaf = 0; }
+    if (this.dirtyLivePages.size > 0) this.flushLive();
+    this.lastLiveFlushAt = performance.now();
   }
 
   /**
@@ -711,43 +747,46 @@ export class DrawingController {
   private finishLiveStroke(pointerId: number, canceled: boolean): void {
     const live = this.liveByPointer.get(pointerId);
     if (!live) return;
+    const valid = !canceled && live.stroke.points.length > 0;
+    // A move may have been coalesced into the pending rAF. Complete all of its
+    // incremental pieces now, then append the final half-piece synchronously.
+    // Notify after measuring that flush so its latency is recorded and the HUD
+    // clears to idle when the last held stroke ends.
+    if (valid) this.flushPendingLivePrefix();
     notifyLiveStrokeEnded(pointerId);
     this.liveByPointer.delete(pointerId);
     const list = this.pageLive.get(live.pageIndex);
+    const orderedBeforeUp = list ? list.slice() : [];
     if (list) {
       const index = list.indexOf(live);
       if (index >= 0) list.splice(index, 1);
       if (list.length === 0) this.pageLive.delete(live.pageIndex);
     }
 
-    if (!canceled && live.stroke.points.length > 0) {
-      const store = this.deps.getStore();
-      if (store) {
-        const committed = store.addStroke(live.pageIndex, {
-          color: live.stroke.color,
-          width: live.stroke.width,
-          tool: live.stroke.tool,
-          points: live.stroke.points,
+    if (valid) {
+      if (live.stroke.tool === 'pen') {
+        // Opaque: append only the missing final half-piece to ink-live. The
+        // pointer sees the exact endpoint before the static commit is deferred.
+        this.view.finishLiveStrokeToEndpoint(live.pageIndex, live.stroke);
+      } else if (live.stroke.tool === 'highlighter') {
+        // Translucent: repaint as one complete path in original z-order. A
+        // separate tail stroke would double-composite alpha at the join.
+        this.view.redrawLiveLayerWithFinished(live.pageIndex, orderedBeforeUp.map((entry) => entry.stroke), live.stroke);
+        this.dirtyLivePages.delete(live.pageIndex);
+      }
+      this.lastLiveFlushAt = performance.now();
+    }
+
+    const store = this.deps.getStore();
+    if (valid && store) {
+      // Store/history/base-layer work belongs to the next animation frame, not
+      // this pointerup. A following pointerdown can draw its first dot at once.
+      this.pendingCommits.push({ store, pageIndex: live.pageIndex, stroke: live.stroke });
+      if (!this.pendingCommitRaf) {
+        this.pendingCommitRaf = requestAnimationFrame(() => {
+          this.pendingCommitRaf = 0;
+          this.flushPendingCommits();
         });
-        // Incremental commit: the just-finished stroke is painted once into the
-        // committed layer, not the whole page history.
-        this.view.commitStrokeToBase(live.pageIndex, committed);
-        const remaining = list?.length ?? 0;
-        if (live.stroke.tool === 'pen' && remaining > 0) {
-          // Opaque ink is already pixel-identical on base and live. Leaving the
-          // finished copy in ink-live until the last active stroke on this page
-          // ends avoids clearing/repainting the other writers' wet ink (no flash,
-          // no full-length redraw on pointerup). The next full rebuild drops it.
-        } else {
-          // Last writer: clear the now-idle live layer. Highlighter or a canceled
-          // stroke while another writer is active: clear and repaint only the
-          // remaining active strokes, otherwise the retired semi-transparent ink
-          // would composite twice or a canceled stroke would leave a ghost.
-          this.rebuildLiveLayer(live.pageIndex);
-        }
-        this.deps.onMutated({ kind: 'add', pages: [live.pageIndex] });
-      } else {
-        this.rebuildLiveLayer(live.pageIndex);
       }
     } else {
       this.rebuildLiveLayer(live.pageIndex);
@@ -755,7 +794,36 @@ export class DrawingController {
     this.syncProtectedPages();
   }
 
+  /**
+   * Commit already-finished pointerups now. Save/open/close/undo/redo/clear and
+   * switching to the eraser call this barrier so the deferred store additions and
+   * history are visible to those operations. Normal pen hot paths never call it.
+   */
+  flushPendingCommits(): void {
+    if (this.pendingCommitRaf) { cancelAnimationFrame(this.pendingCommitRaf); this.pendingCommitRaf = 0; }
+    while (this.pendingCommits.length > 0) {
+      const pending = this.pendingCommits.shift()!;
+      const committed = pending.store.addStroke(pending.pageIndex, {
+        color: pending.stroke.color,
+        width: pending.stroke.width,
+        tool: pending.stroke.tool,
+        points: pending.stroke.points,
+      });
+      // Only the finished stroke is added to base. The live layer is cleared/rebuilt
+      // only when a translucent retired copy or the last writer requires it.
+      this.view.commitStrokeToBase(pending.pageIndex, committed);
+      const remaining = this.pageLive.get(pending.pageIndex)?.length ?? 0;
+      if (!(pending.stroke.tool === 'pen' && remaining > 0)) {
+        this.rebuildLiveLayer(pending.pageIndex);
+      }
+      this.deps.onMutated({ kind: 'add', pages: [pending.pageIndex] });
+    }
+  }
+
   private beginEraser(event: PointerEvent, _cfg: DrawingConfig, _isTouch: boolean): void {
+    // An eraser tap is a discrete action, not the next pen-down hot path: include
+    // a just-finished pen in history before hit-testing its stroke.
+    this.flushPendingCommits();
     const id = event.pointerId;
     this.erasers.set(id, {
       pointerId: id,
@@ -835,6 +903,7 @@ export class DrawingController {
   // ---------------------------------------------------------------------------
 
   undo(): boolean {
+    this.flushPendingCommits();
     const store = this.deps.getStore();
     if (!store) return false;
     const change = store.undo();
@@ -845,6 +914,7 @@ export class DrawingController {
   }
 
   redo(): boolean {
+    this.flushPendingCommits();
     const store = this.deps.getStore();
     if (!store) return false;
     const change = store.redo();
@@ -855,6 +925,7 @@ export class DrawingController {
   }
 
   clearAll(): boolean {
+    this.flushPendingCommits();
     const store = this.deps.getStore();
     if (!store) return false;
     if (store.strokeCount === 0) return false;
@@ -898,6 +969,8 @@ export class DrawingController {
    * expected to reset/reload the view immediately afterwards.
    */
   cancelAllInput(keepDocumentView: boolean): void {
+    // Already-lifted strokes are finished work: commit them before reset/teardown.
+    this.flushPendingCommits();
     this.cancelGestureRaf();
     if (this.gesture) {
       this.gesture = null;
@@ -907,6 +980,7 @@ export class DrawingController {
     this.pan = null;
     this.cancelAllLiveStrokes();
     if (this.liveRaf) { cancelAnimationFrame(this.liveRaf); this.liveRaf = 0; }
+    this.lastLiveFlushAt = -Infinity;
     this.dirtyLivePages.clear();
     this.erasers.clear();
     for (const id of Array.from(this.lasers.keys())) this.removeLaser(id);
