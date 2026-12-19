@@ -19,7 +19,7 @@ import { DrawingController, type DrawingConfig, type DrawingMutation, type Drawi
 import { ModalHost, modalFragment, modalNote, modalParagraph } from './dialogs';
 import { brandMarkup, icon } from './icons';
 import { buildToolbarHtml, DEFAULT_INK, nextToolbarPosition, PRESET_COLORS, RECENT_SLOT_COUNT, recentInnerMarkup, updateToolbarPositionButton } from './toolbar';
-import { setPerformanceDiagnosticsEnabled } from './performance-diagnostics';
+import { repositionPerformanceHud, setPerformanceDiagnosticsEnabled } from './performance-diagnostics';
 
 type UnsavedDecision = 'save' | 'discard' | 'cancel';
 
@@ -196,6 +196,7 @@ function applyToolbarPosition(position: ToolbarPosition): void {
     appHeader.appendChild(toolbar);
   }
   updateToolbarPositionButton(btnToolbarPosition, position);
+  repositionPerformanceHud();
 }
 
 function toggleToolbarPosition(): void {
@@ -217,6 +218,7 @@ function applyFullscreenUi(): void {
   btnFullscreen.classList.toggle('is-active', isFullscreen);
   btnFullscreen.setAttribute('aria-pressed', String(isFullscreen));
   btnFullscreen.title = isFullscreen ? '退出全屏，返回窗口模式' : '进入全屏模式，隐藏标题栏和任务栏';
+  repositionPerformanceHud();
 }
 
 function updateUi(): void {

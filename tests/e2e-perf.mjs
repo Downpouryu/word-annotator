@@ -54,6 +54,7 @@ function parseLogRecord(text, marker) {
   return JSON.parse(line.slice(line.indexOf(marker) + marker.length).trim());
 }
 async function enablePerformanceDiagnostics(win, dataDir) {
+  assert.equal(await win.locator('#performanceHud').count(), 0, 'diagnostic HUD must not exist while 性能诊断 is off');
   await win.locator('button[data-action="settings"]').click();
   await win.waitForSelector('#performanceDiagnosticsToggle');
   assert.equal(await win.locator('#performanceDiagnosticsToggle').isChecked(), false, '性能诊断 is off by default');
@@ -61,6 +62,8 @@ async function enablePerformanceDiagnostics(win, dataDir) {
   await win.locator('#performanceDiagnosticsToggle').check();
   await win.locator('#modalRoot [data-modal-value="apply"]').click();
   await win.waitForFunction(() => document.querySelector('#modalRoot')?.classList.contains('hidden'), undefined, { timeout: 5000 });
+  await win.waitForSelector('#performanceHud', { state: 'visible', timeout: 3000 });
+  assert.match(await win.locator('#performanceHud').innerText(), /性能诊断.*fps.*输入→像素/s, 'enabling diagnostics creates the live HUD');
   await waitFor('settings.json to save performanceDiagnostics=true', () => {
     try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'settings.json'), 'utf8')).performanceDiagnostics === true; } catch { return false; }
   });
@@ -491,6 +494,28 @@ try {
   const longStroke = strokes[3];
   assert.ok(longStroke.points.length > 210, 'the timed stroke really accumulated a long point list: ' + longStroke.points.length);
   assert.ok(await sampleStrokePoint(win, longStroke) > 20, 'long committed stroke renders at its stored coordinates');
+
+  // The HUD is diagnostic-only: after the one-shot report it keeps live FPS and
+  // the current pointermove→canvas-flush latency visible while diagnostics is on.
+  const hudDuringWriting = await win.evaluate(async () => {
+    const T = window.__perfInput;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    T.down(806, 'pen', 420, 600, { pressure: 0.5 });
+    for (let i = 1; i <= 6; i++) { T.move(806, 'pen', 420 + i * 9, 600 + (i % 2) * 4, { pressure: 0.5 + i * 0.03 }); await frame(); }
+    await frame();
+    const root = document.querySelector('#performanceHud');
+    const during = { visible: !!root && getComputedStyle(root).display !== 'none', text: root?.innerText || '' };
+    T.up(806, 'pen', 474, 600);
+    return during;
+  });
+  console.log('  HUD_LIVE', JSON.stringify(hudDuringWriting));
+  assert.equal(hudDuringWriting.visible, true);
+  assert.match(hudDuringWriting.text, /\d+\s*fps/, 'HUD shows live rounded frames per second during writing: ' + hudDuringWriting.text);
+  assert.match(hudDuringWriting.text, /本次输入→像素\s*\d+\.\d\s*ms/, 'HUD shows the measured event→completed-flush latency of the held stroke: ' + hudDuringWriting.text);
+  await frames(win, 2); await win.waitForTimeout(100);
+  await win.locator('button[data-action="undo"]').click();
+  await frames(win, 2); await win.waitForTimeout(80);
+  assert.equal(sidecarStrokes(docPath).length, 4, 'undo removed only the HUD probe stroke');
 
   // -------------------------------------------------------------------------
   // P5. Draw 21 long strokes in a row; compare the 21st with the first in the run.
