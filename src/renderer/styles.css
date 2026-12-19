@@ -93,7 +93,9 @@ button:focus-visible, input:focus-visible, .custom-color:has(input:focus-visible
 .icon { display: inline-block; flex: none; vertical-align: middle; }
 
 .app { width: 100%; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--canvas-bg); color: var(--text); }
-.app-header { flex: none; position: relative; z-index: 100; background: var(--header-bg); border-bottom: 1px solid var(--border); box-shadow: 0 6px 22px rgba(15, 35, 60, 0.08); backdrop-filter: blur(18px) saturate(1.25); -webkit-backdrop-filter: blur(18px) saturate(1.25); }
+/* Static translucent bars: live backdrop blur was removed from the header and
+   statusbar after the opt-in feel diagnostics showed a measurable frame cost. */
+.app-header { flex: none; position: relative; z-index: 100; background: var(--header-bg); border-bottom: 1px solid var(--border); box-shadow: 0 6px 22px rgba(15, 35, 60, 0.08); }
 .titlebar { height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-left: 16px; background: var(--titlebar-bg); border-bottom: 1px solid var(--divider); -webkit-app-region: drag; user-select: none; -webkit-user-select: none; }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand-mark-wrap { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--accent); }
@@ -213,7 +215,7 @@ body.is-panning .viewport { cursor: grabbing; }
 .toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
 .toast.is-error { background: #991b1b; color: #ffffff; }
 
-.statusbar { flex: none; position: relative; z-index: 100; height: 54px; display: flex; align-items: center; gap: 24px; padding: 0 20px; background: var(--status-bg); border-top: 1px solid var(--border); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 -4px 18px rgba(15, 35, 60, 0.06); color: var(--text); font-size: 18px; font-weight: 650; overflow: hidden; }
+.statusbar { flex: none; position: relative; z-index: 100; height: 54px; display: flex; align-items: center; gap: 24px; padding: 0 20px; background: var(--status-bg); border-top: 1px solid var(--border); box-shadow: 0 -4px 18px rgba(15, 35, 60, 0.06); color: var(--text); font-size: 18px; font-weight: 650; overflow: hidden; }
 .status-item { display: inline-flex; align-items: center; gap: 9px; min-width: 0; white-space: nowrap; }
 .status-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--muted); }
 .status-icon .icon { width: 22px; height: 22px; }
