@@ -19,6 +19,7 @@ interface DiagnosticSession {
   rafHandle: number;
   flushMs: number[];
   rafMs: number[];
+  inputLatencyMs: number[];
   ended: boolean;
 }
 
@@ -27,6 +28,9 @@ let reported = false;
 let activeStrokes = 0;
 let session: DiagnosticSession | null = null;
 let serial = 0;
+/** pointermove timestamps waiting for the rAF that will paint their samples. */
+const pendingInputs = new Map<number, number[]>();
+const DROPPED_FRAME_THRESHOLD_MS = 20;
 
 function quantile(values: number[], p: number): number {
   if (values.length === 0) return 0;
@@ -53,8 +57,9 @@ function summarize(values: number[]): { count: number; medianMs: number; p95Ms: 
 function finish(target: DiagnosticSession): void {
   if (target.ended) return;
   target.ended = true;
-  window.cancelAnimationFrame(target.rafHandle);
+  target.rafHandle && window.cancelAnimationFrame(target.rafHandle);
   if (session === target) session = null;
+  pendingInputs.clear();
   reported = true;
 
   const shell = document.querySelector<HTMLElement>('.page-shell[data-page-index="0"]');
@@ -63,12 +68,19 @@ function finish(target: DiagnosticSession): void {
   const backing = (canvas: HTMLCanvasElement | null | undefined) => canvas ? { width: canvas.width, height: canvas.height } : null;
   const report: PerformanceDiagnosticsReport = {
     kind: 'word-annotator-performance-diagnostics',
-    version: 1,
+    version: 2,
     sessionId: target.id,
     startedAt: target.startedAt,
     writingMs: Math.round(target.activeMs),
     flush: summarize(target.flushMs),
     raf: summarize(target.rafMs),
+    inputLatency: summarize(target.inputLatencyMs),
+    droppedFrames: {
+      thresholdMs: DROPPED_FRAME_THRESHOLD_MS,
+      count: target.rafMs.filter((dt) => dt > DROPPED_FRAME_THRESHOLD_MS).length,
+      total: target.rafMs.length,
+      ratio: target.rafMs.length ? round3(target.rafMs.filter((dt) => dt > DROPPED_FRAME_THRESHOLD_MS).length / target.rafMs.length) : 0,
+    },
     context: {
       devicePixelRatio: window.devicePixelRatio,
       zoom: document.querySelector('#zoomValue')?.textContent ?? null,
@@ -119,6 +131,7 @@ export function notifyLiveStrokeStarted(): void {
     rafHandle: 0,
     flushMs: [],
     rafMs: [],
+    inputLatencyMs: [],
     ended: false,
   };
   session = target;
@@ -129,7 +142,8 @@ export function notifyLiveStrokeStarted(): void {
 }
 
 /** Called by the controller when a live stroke is committed, canceled or dropped. */
-export function notifyLiveStrokeEnded(): void {
+export function notifyLiveStrokeEnded(pointerId?: number): void {
+  if (pointerId !== undefined) pendingInputs.delete(pointerId);
   if (!enabled || reported) return;
   if (activeStrokes > 0) activeStrokes -= 1;
 }
@@ -139,12 +153,41 @@ export function beginLiveFlushTiming(): number {
   return session && !session.ended ? performance.now() : -1;
 }
 
-export function endLiveFlushTiming(token: number): void {
+/**
+ * Queue the dispatched pointermove's timestamp for the next active rAF flush.
+ * Called once per event that contributed at least one new sample. No-op unless
+ * diagnostics are on. Coalesced samples belong to the same dispatched event.
+ */
+export function queueLiveInputTimestamp(pointerId: number, timeStamp: number): void {
+  if (!session || session.ended || activeStrokes <= 0 || !Number.isFinite(timeStamp) || timeStamp < 0) return;
+  let list = pendingInputs.get(pointerId);
+  if (!list) { list = []; pendingInputs.set(pointerId, list); }
+  if (list.length < 4096) list.push(timeStamp);
+}
+
+/**
+ * Complete one timed flush. pointerIds contains only live strokes that were
+ * actually advanced in this pass, so canceled/superseded pending events are
+ * never charged to a later frame. Latency ends after the draw calls complete.
+ */
+export function endLiveFlushTiming(token: number, pointerIds?: readonly number[]): void {
   if (token < 0) return;
   const target = session;
   if (!target || target.ended) return;
-  const measured = performance.now() - token;
+  const finishedAt = performance.now();
+  const measured = finishedAt - token;
   if (measured >= 0) target.flushMs.push(measured);
+  if (pointerIds) {
+    for (const pointerId of pointerIds) {
+      const stamps = pendingInputs.get(pointerId);
+      if (!stamps) continue;
+      pendingInputs.delete(pointerId);
+      for (const stamp of stamps) {
+        const latency = finishedAt - stamp;
+        if (latency >= 0 && latency < 10000) target.inputLatencyMs.push(latency);
+      }
+    }
+  }
 }
 
 /** 设置 → 性能诊断. Disabling cancels an unfinished session; enabling is one-shot. */
@@ -153,6 +196,7 @@ export function setPerformanceDiagnosticsEnabled(next: boolean): void {
   enabled = next;
   reported = false;
   activeStrokes = 0;
+  pendingInputs.clear();
   if (session) {
     session.ended = true;
     window.cancelAnimationFrame(session.rafHandle);

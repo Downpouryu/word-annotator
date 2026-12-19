@@ -20,6 +20,7 @@ import {
   endLiveFlushTiming,
   notifyLiveStrokeEnded,
   notifyLiveStrokeStarted,
+  queueLiveInputTimestamp,
 } from './performance-diagnostics';
 
 export type DrawingTool = 'pen' | 'highlighter' | 'laser' | 'eraser';
@@ -646,6 +647,7 @@ export class DrawingController {
     }
     if (added) {
       this.dirtyLivePages.add(live.pageIndex);
+      queueLiveInputTimestamp(live.pointerId, event.timeStamp);
       this.scheduleLiveFlush();
     }
   }
@@ -684,6 +686,7 @@ export class DrawingController {
   private flushLive(): void {
     if (this.dirtyLivePages.size === 0) return;
     const diagnosticToken = beginLiveFlushTiming();
+    let timedPointers: number[] | null = diagnosticToken >= 0 ? [] : null;
     for (const pageIndex of this.dirtyLivePages) {
       const record = this.view.getLoadedRecord(pageIndex);
       if (!record?.liveCtx) continue;
@@ -692,10 +695,11 @@ export class DrawingController {
       for (const live of active) {
         if (live.lastPaintedIndex >= live.stroke.points.length) continue;
         live.lastPaintedIndex = this.view.appendLiveInk(pageIndex, live.stroke, live.lastPaintedIndex);
+        if (timedPointers) timedPointers.push(live.pointerId);
       }
     }
     this.dirtyLivePages.clear();
-    endLiveFlushTiming(diagnosticToken);
+    endLiveFlushTiming(diagnosticToken, timedPointers ?? undefined);
   }
 
   private rebuildLiveLayer(pageIndex: number): void {
@@ -707,7 +711,7 @@ export class DrawingController {
   private finishLiveStroke(pointerId: number, canceled: boolean): void {
     const live = this.liveByPointer.get(pointerId);
     if (!live) return;
-    notifyLiveStrokeEnded();
+    notifyLiveStrokeEnded(pointerId);
     this.liveByPointer.delete(pointerId);
     const list = this.pageLive.get(live.pageIndex);
     if (list) {

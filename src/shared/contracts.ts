@@ -91,9 +91,62 @@ export interface PerformanceTimingSummary {
   maxMs: number;
 }
 
+/** Active-writing rAF intervals above the missed-frame threshold. */
+export interface DroppedFrameSummary {
+  thresholdMs: number;
+  count: number;
+  total: number;
+  /** count / total, from 0 to 1. */
+  ratio: number;
+}
+
+/** One modern Chromium trace event used when the legacy CompositeLayers event is unavailable. */
+export interface TraceStageTiming {
+  /** Machine-readable stage id. */
+  stage: string;
+  /** Exact Chromium trace event name. */
+  event: string;
+  count: number;
+  averageMs: number | null;
+  medianMs: number | null;
+  p95Ms: number | null;
+  maxMs: number | null;
+  /** Sum of durations across threads/processes; may overlap wall time. */
+  totalThreadMs: number | null;
+}
+
+/** Main-process CDP Tracing result for the same writing session. */
+export interface CompositeLayersTiming {
+  source: 'cdp-tracing';
+  status: 'ok' | 'error';
+  /** Wall time between Tracing.start and the completed trace. */
+  windowMs: number;
+  categories: string[];
+  compositeLayersCount: number;
+  /** Mean duration of one CompositeLayers trace event, in milliseconds. */
+  averageMs: number | null;
+  medianMs: number | null;
+  p95Ms: number | null;
+  maxMs: number | null;
+  /** Sum of all CompositeLayers event durations; events on different threads overlap in wall time. */
+  totalThreadMs: number | null;
+  traceEvents: number;
+  traceBytes: number;
+  dataLossOccurred: boolean;
+  /**
+   * Electron 38/Chromium 140 no longer emits the legacy CompositeLayers event.
+   * These are measured modern frame/compositor/raster/upload stages from the
+   * same trace, so compositing work can still be located.
+   */
+  legacyEventAvailable: boolean;
+  stageMetrics: TraceStageTiming[];
+  note?: string;
+  error?: string;
+}
+
 export interface PerformanceDiagnosticsReport {
   kind: 'word-annotator-performance-diagnostics';
-  version: 1;
+  version: 2;
   sessionId: string;
   startedAt: string;
   /** Accumulated rAF time with at least one live stroke held, not idle gaps. */
@@ -102,6 +155,12 @@ export interface PerformanceDiagnosticsReport {
   flush: PerformanceTimingSummary;
   /** Intervals between adjacent rAF callbacks during active writing. */
   raf: PerformanceTimingSummary;
+  /** Dispatched pointermove event.timeStamp to performance.now() right after its rAF flushLive finished. */
+  inputLatency: PerformanceTimingSummary;
+  /** Active rAF intervals greater than 20 ms. */
+  droppedFrames: DroppedFrameSummary;
+  /** Filled by the main process when the same report log is written. */
+  compositing?: CompositeLayersTiming;
   context: {
     devicePixelRatio: number;
     zoom: string | null;

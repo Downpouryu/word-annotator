@@ -404,6 +404,34 @@ try {
   assert.ok(diagnosticReport.flush.count >= 100, 'flushLive was timed on the hot path: ' + diagnosticReport.flush.count);
   assert.ok(diagnosticReport.flush.medianMs < 6, 'JS flush median stays under the 6ms reference: ' + diagnosticReport.flush.medianMs);
   assert.ok(diagnosticReport.raf.count >= 100, 'adjacent rAF intervals were collected: ' + diagnosticReport.raf.count);
+  assert.equal(diagnosticReport.version, 2, 'diagnostics report includes the feel-oriented metrics');
+  assert.ok(diagnosticReport.inputLatency && diagnosticReport.inputLatency.count >= 100, 'pointermove timestamps were paired with their completed rAF flush: ' + JSON.stringify(diagnosticReport.inputLatency));
+  assert.ok(diagnosticReport.inputLatency.medianMs >= 0 && diagnosticReport.inputLatency.maxMs >= diagnosticReport.inputLatency.p95Ms && diagnosticReport.inputLatency.p95Ms >= diagnosticReport.inputLatency.medianMs, 'input latency summary is ordered and non-negative');
+  assert.equal(diagnosticReport.droppedFrames.thresholdMs, 20);
+  assert.equal(diagnosticReport.droppedFrames.total, diagnosticReport.raf.count, 'dropped-frame denominator is every active rAF interval');
+  assert.ok(diagnosticReport.droppedFrames.count >= 0 && diagnosticReport.droppedFrames.count <= diagnosticReport.droppedFrames.total);
+  assert.ok(Math.abs(diagnosticReport.droppedFrames.ratio - diagnosticReport.droppedFrames.count / diagnosticReport.droppedFrames.total) < 0.002, 'dropped ratio matches count/total');
+  assert.ok(diagnosticReport.compositing, 'main process attached the CDP tracing CompositeLayers summary to the same report');
+  assert.equal(diagnosticReport.compositing.source, 'cdp-tracing');
+  assert.equal(diagnosticReport.compositing.status, 'ok', 'tracing completed without protocol errors: ' + JSON.stringify(diagnosticReport.compositing));
+  const trace = diagnosticReport.compositing;
+  assert.ok(trace.windowMs >= 4500 && trace.windowMs < 8000, 'trace spans the active writing window: ' + trace.windowMs);
+  if (trace.legacyEventAvailable) {
+    assert.ok(trace.compositeLayersCount > 0 && trace.averageMs > 0, 'legacy CompositeLayers average is available when emitted: ' + JSON.stringify(trace));
+  } else {
+    // Electron 38.8.6 / Chromium 140 does not contain or emit the legacy trace slice.
+    // Keep the literal field honest (0/null) and require measured modern stages.
+    assert.equal(trace.compositeLayersCount, 0);
+    assert.equal(trace.averageMs, null);
+    assert.match(trace.note || '', /did not emit the legacy CompositeLayers event/);
+    const stages = new Map(trace.stageMetrics.map((entry) => [entry.stage, entry]));
+    for (const required of ['rendererMainFrame', 'canvasImageUpload', 'rasterWorkerTask', 'displayDrawAndSwap', 'gpuSwapBuffers']) {
+      const stage = stages.get(required);
+      assert.ok(stage && stage.count > 0 && stage.averageMs > 0, 'modern trace stage ' + required + ' has a measured average: ' + JSON.stringify(stage));
+      assert.ok(stage.maxMs >= stage.p95Ms && stage.p95Ms >= stage.medianMs && stage.medianMs >= 0, required + ' summary is ordered');
+    }
+  }
+  assert.equal(trace.dataLossOccurred, false, 'trace buffer did not overflow');
   console.log('  GPU_STATUS', JSON.stringify(gpuStatus));
   for (const layer of diagnosticTree.layers) {
     console.log('  LAYER', JSON.stringify({
@@ -415,6 +443,8 @@ try {
     }));
   }
   console.log('  DIAGNOSTICS', JSON.stringify({ dpr: diagnosticTree.devicePixelRatio, flush: diagnosticReport.flush, raf: diagnosticReport.raf, context: diagnosticReport.context, treeError: diagnosticTree.error || null }));
+  console.log('  FEEL', JSON.stringify({ inputLatency: diagnosticReport.inputLatency, droppedFrames: diagnosticReport.droppedFrames }));
+  console.log('  TRACE', JSON.stringify({ windowMs: trace.windowMs, traceEvents: trace.traceEvents, traceBytes: trace.traceBytes, legacyEventAvailable: trace.legacyEventAvailable, compositeLayersCount: trace.compositeLayersCount, averageMs: trace.averageMs, stageMetrics: trace.stageMetrics, note: trace.note || null }));
   const drawnLayers = {};
   for (const cls of ['ink-base', 'ink-live']) {
     const matches = diagnosticTree.layers.filter((layer) => layer.drawsContent && (layer.className || '').split(/\s+/).includes(cls));

@@ -8,6 +8,7 @@ import {
   sanitizeSettings,
   type AppRuntimeInfo,
   type AppSettings,
+  type CompositeLayersTiming,
   type FullscreenState,
   type LoadedDocument,
   type MaximizeState,
@@ -15,6 +16,7 @@ import {
   type SaveResult,
 } from '../shared/contracts';
 import { captureCompositorDiagnostics } from './compositor-diagnostics';
+import { startCompositorTrace, type CompositorTrace } from './compositor-trace';
 
 const MAX_DOCX_BYTES = 300 * 1024 * 1024;
 const MAX_ANNOTATION_BYTES = 100 * 1024 * 1024;
@@ -155,6 +157,8 @@ function writeFileAtomic(target: string, content: string, exclusiveTemp = true):
 
 let settingsCache: AppSettings = { ...DEFAULT_SETTINGS };
 let mainWindow: BrowserWindow | null = null;
+/** Main-only CDP Tracing state shared by diagnostics begin/report handlers. */
+let diagnosticTraceStart: Promise<CompositorTrace | null> | null = null;
 let allowClose = false;
 let rendererReady = false;
 let closePromptOutstanding = false;
@@ -387,7 +391,24 @@ function registerIpc(): void {
     const sessionId = typeof rawSessionId === 'string' ? rawSessionId.slice(0, 80) : '';
     if (!/^perf-[a-z0-9-]+$/.test(sessionId) || !mainWindow || mainWindow.isDestroyed()) return;
     log('performance diagnostics begin session=' + sessionId);
+    // Start tracing first: the detailed LayerTree annotation below takes
+    // several hundred ms and must not shorten the ~5 s tracing window.
     try {
+      if (diagnosticTraceStart) {
+        const previous = await diagnosticTraceStart.catch(() => null);
+        diagnosticTraceStart = null;
+        if (previous) await previous.stop();
+      }
+      diagnosticTraceStart = startCompositorTrace(mainWindow.webContents, sessionId).catch((error) => {
+        log('performance diagnostics tracing start error session=' + sessionId + ' ' + (error instanceof Error ? error.message : String(error)));
+        return null;
+      });
+    } catch (error) {
+      log('performance diagnostics tracing start error session=' + sessionId + ' ' + (error instanceof Error ? error.message : String(error)));
+    }
+    try {
+      // captureCompositorDiagnostics reuses our attached debugger (it sees it is
+      // already attached and only detaches if it attached itself).
       const snapshot = await captureCompositorDiagnostics(mainWindow.webContents, sessionId);
       log('performance diagnostics layerTree ' + JSON.stringify(snapshot));
     } catch (error) {
@@ -399,7 +420,26 @@ function registerIpc(): void {
     const report = rawReport as PerformanceDiagnosticsReport | null;
     if (!report || report.kind !== 'word-annotator-performance-diagnostics' || typeof report.sessionId !== 'string') return;
     if (!/^perf-[a-z0-9-]+$/.test(report.sessionId)) return;
-    log('performance diagnostics report ' + JSON.stringify(report));
+    let compositing: CompositeLayersTiming | undefined;
+    const traceStart = diagnosticTraceStart;
+    if (traceStart) {
+      diagnosticTraceStart = null;
+      try {
+        const trace = await traceStart;
+        if (trace) compositing = await trace.stop();
+      } catch (error) {
+        compositing = {
+          source: 'cdp-tracing', status: 'error', windowMs: 0, categories: [],
+          compositeLayersCount: 0, averageMs: null, medianMs: null, p95Ms: null, maxMs: null, totalThreadMs: null,
+          traceEvents: 0, traceBytes: 0, dataLossOccurred: false,
+          legacyEventAvailable: false, stageMetrics: [],
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+    // Keep the renderer's report and main-process compositor summary in one
+    // record so both halves share sessionId and can be compared directly.
+    log('performance diagnostics report ' + JSON.stringify(compositing ? { ...report, compositing } : report));
   });
 
   ipcMain.handle(IPC.toggleFullscreen, async (): Promise<FullscreenState> => {
