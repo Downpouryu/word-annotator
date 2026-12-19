@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-electron/
+release/
+data/
+test-results/
+fixtures/generated/
+*.log

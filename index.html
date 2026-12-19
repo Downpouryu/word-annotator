@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN" data-fullscreen="false">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>WordAnnotator</title>
+  </head>
+  <body>
+    <div id="app" class="app" data-theme="light">
+      <header id="appHeader" class="app-header">
+        <div id="titlebar" class="titlebar">
+          <div class="brand">
+            <span id="brandMark" class="brand-mark-wrap"></span>
+            <span class="brand-name">WordAnnotator</span>
+            <span class="brand-sub">只读批注白板 · 原文档不改一字</span>
+          </div>
+          <div class="window-buttons" role="group" aria-label="窗口控制">
+            <button id="winMin" class="title-btn" type="button" title="最小化窗口"></button>
+            <button id="winMax" class="title-btn" type="button" title="最大化或还原窗口"></button>
+            <button id="winClose" class="title-btn title-btn-close" type="button" title="关闭窗口"></button>
+          </div>
+        </div>
+        <nav id="toolbar" class="toolbar" aria-label="批注工具栏"></nav>
+      </header>
+
+      <main id="viewport" class="viewport" aria-label="文档与批注画布">
+        <div id="stage" class="stage"><div id="pages" class="pages"></div></div>
+
+        <section id="emptyState" class="empty-state" aria-label="打开文档">
+          <div class="empty-card">
+            <div class="empty-icon" id="emptyIcon"></div>
+            <h1>打开 Word 文档，开始自由批注</h1>
+            <p class="empty-lead">拖入 <strong>.docx</strong> 文件，或点击下方按钮选择文档。</p>
+            <p class="empty-note">文档只读显示，批注另存为同名 <code>.annotations.json</code>，不会改写原文档。</p>
+            <button id="btnEmptyOpen" class="btn btn-primary btn-xl" type="button"></button>
+            <div class="empty-features" aria-hidden="true">
+              <span><b>触控笔 / 手指 / 鼠标</b>都能写</span>
+              <span><b>仅笔模式 + 手掌抑制</b>，书写更安心</span>
+              <span><b>单文件 .docx 批注</b>，随文档走</span>
+            </div>
+          </div>
+        </section>
+
+        <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite">
+          <div class="loading-card">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="loadingText">正在打开文档…</span>
+          </div>
+        </div>
+        <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      </main>
+
+      <footer id="statusbar" class="statusbar" aria-label="文档状态">
+        <div class="status-item status-file" title="当前文档">
+          <span id="statusFileIcon" class="status-icon"></span>
+          <span id="statusFilename" class="status-filename">未打开文档</span>
+        </div>
+        <div class="status-item status-page" title="当前页 / 总页数">
+          <span id="statusPageIcon" class="status-icon"></span>
+          <span id="statusPage">第 0 / 0 页</span>
+        </div>
+        <div class="status-item status-zoom" title="当前缩放比例（仅工具栏按钮或双指手势可缩放）">
+          <span id="statusZoomIcon" class="status-icon"></span>
+          <span id="statusZoom">缩放 100%</span>
+        </div>
+        <div class="status-spacer"></div>
+        <div id="statusSave" class="status-item status-save" title="未保存的批注改动">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusSaveText">未打开</span>
+        </div>
+      </footer>
+
+      <div id="edgeGuards" class="edge-guards" aria-hidden="true">
+        <div class="edge-guard edge-top" data-edge="top"></div>
+        <div class="edge-guard edge-right" data-edge="right"></div>
+        <div class="edge-guard edge-bottom" data-edge="bottom"></div>
+        <div class="edge-guard edge-left" data-edge="left"></div>
+      </div>
+    </div>
+
+    <div id="docxStyles" hidden></div>
+    <div id="docxStaging" class="docx-staging" aria-hidden="true"></div>
+    <div id="modalRoot" class="modal-root hidden"></div>
+
+    <noscript>WordAnnotator 需要启用 JavaScript 才能运行。</noscript>
+    <script type="module" src="/src/renderer/main.ts"></script>
+  </body>
+</html>

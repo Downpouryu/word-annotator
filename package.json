@@ -1,0 +1,66 @@
+{
+  "name": "word-annotator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Windows 只读 Word 文档手绘批注白板（教学触控优化、绿色便携单文件）",
+  "author": "WordAnnotator",
+  "license": "MIT",
+  "main": "dist-electron/main/main.js",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -p tsconfig.electron.json && tsc -p tsconfig.json --noEmit && vite build",
+    "start": "tsc -p tsconfig.electron.json && tsc -p tsconfig.json --noEmit && vite build && electron .",
+    "test": "vitest run",
+    "test:e2e": "node tests/e2e.mjs",
+    "dist": "tsc -p tsconfig.electron.json && tsc -p tsconfig.json --noEmit && vite build && electron-builder --win portable --x64",
+    "typecheck": "tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "test:portable": "node tests/portable-check.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.3.0",
+    "docx-preview": "0.4.1",
+    "electron": "38.8.6",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "3.2.7"
+  },
+  "build": {
+    "appId": "cn.wordannotator.portable",
+    "productName": "WordAnnotator",
+    "copyright": "WordAnnotator",
+    "asar": true,
+    "compression": "maximum",
+    "npmRebuild": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "WordAnnotator.exe",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "portable": {
+      "artifactName": "WordAnnotator.exe"
+    }
+  }
+}
