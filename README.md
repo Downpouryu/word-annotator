@@ -2,13 +2,15 @@
 
 面向触控白板的 Windows 只读 Word 文档手绘批注工具。用 Electron + TypeScript + Vite 构建，使用 docx-preview 渲染 `.docx`，所有笔迹保存在原文档旁的独立 `.annotations.json` 文件里，**永远不会写回原文档**。
 
+**下载（Windows x64 便携版）**：[WordAnnotator.exe v1.0.0](https://github.com/Downpouryu/word-annotator/releases/download/v1.0.0/WordAnnotator.exe) · [发布页与版本说明](https://github.com/Downpouryu/word-annotator/releases/tag/v1.0.0)
+
 ![恢复保存批注后的 WordAnnotator 界面](test-results/e2e-final-reopened.png)
 
 > 界面截图来自自动化验收过程中的真实窗口（1600×1000，跟随包内的浅色主题）。工具栏在窄窗口会自动换行，所有可操作控件保持触控友好的大尺寸。
 
 ## 直接使用
 
-1. 将 [release/WordAnnotator.exe](release/WordAnnotator.exe) 放到一个**可写**文件夹（不要放在 `Program Files` 等只读目录）。
+1. 下载并解压/移动 [WordAnnotator.exe](https://github.com/Downpouryu/word-annotator/releases/download/v1.0.0/WordAnnotator.exe) 到一个**可写**文件夹（不要放在 `Program Files` 等只读目录）。
 2. 双击运行。它是单文件便携版，不需要安装；首次启动由 NSIS 自解压到系统临时目录，启动可能需要几秒。
 3. 点击“打开”，或直接把 `.docx` 拖进窗口；也可以先点空状态卡片的“选择 Word 文档”。
 4. 画完后点“保存”。批注写到文档同目录的 `<原文件名>.annotations.json`。把文档和这个 sidecar 一起拷贝即可带走批注；文档改名后也要同时改 sidecar 文件名。
@@ -18,7 +20,7 @@
 
 > 当前 exe 未做代码签名。Windows 可能显示 SmartScreen 提示（需“更多信息 → 仍要运行”）；这是未签名的开发构建，不是下载损坏。发布给最终用户前建议配置代码签名证书。
 
-> **GitHub 源码仓库说明**：这里跟踪源码、测试、示例文档和构建配置；`.gitignore` 排除的 `release/WordAnnotator.exe`、`dist/`、`test-results/` 是本地构建和验收产物，不随源码提交。克隆后先运行 `pnpm install`，用 `pnpm start` 启动开发版或 `pnpm run dist` 生成便携 exe。下文指向这些本地产物的截图、日志和 exe 相对链接，需在本地构建或重跑测试后查看。
+> **GitHub 源码仓库说明**：这里跟踪源码、测试、示例文档和构建配置；`.gitignore` 排除的 `release/WordAnnotator.exe`、`dist/`、`test-results/` 是本地构建和验收产物，不随 Git 源码历史提交，最新便携 exe 通过 GitHub Releases 发布。克隆后先运行 `pnpm install`，用 `pnpm start` 启动开发版或 `pnpm run dist` 自行生成便携 exe。下文指向本地验收产物的截图和日志相对链接，需在本地构建或重跑测试后查看。
 
 ![便携 exe 首次启动界面](test-results/portable-first-run.png)
 
