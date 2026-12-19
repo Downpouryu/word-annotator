@@ -102,6 +102,8 @@ const btnOnlyPen = toolbarButton('only-pen');
 const btnFingerDraw = toolbarButton('finger-draw');
 const btnFullscreen = toolbarButton('fullscreen');
 const btnToolbarPosition = toolbarButton('toolbar-position');
+const btnToolbarCollapse = toolbarButton('toolbar-collapse');
+const btnToolbarExpand = toolbarButton('toolbar-expand');
 const btnTheme = toolbarButton('theme');
 const btnSettings = toolbarButton('settings');
 const toolButtons: Record<DrawingTool, HTMLButtonElement> = {
@@ -136,6 +138,8 @@ let closingFlowActive = false;
 let pendingCloseAfterBusy = false;
 let toastTimer = 0;
 let recentKey = '';
+/** Ephemeral touch UI state: intentionally not part of AppSettings or persistence. */
+let toolbarCollapsed = false;
 
 let view: DocumentView;
 let controller: DrawingController;
@@ -204,6 +208,26 @@ function toggleToolbarPosition(): void {
   applyToolbarPosition(next);
   persistSettings();
   showToast(next === 'bottom' ? '工具栏已置底' : '工具栏已置顶', 'info', 1400);
+}
+
+/**
+ * Collapse only changes what the same toolbar node shows. CSS gives the bar a
+ * 40px footprint and hides every direct child except its explicit 展开 button;
+ * the button itself keeps its full ≥56×56 touch target. Flex layout immediately
+ * gives the freed height to the viewport. This state is deliberately not saved.
+ */
+function applyToolbarCollapsed(collapsed: boolean): void {
+  toolbarCollapsed = collapsed;
+  toolbar.classList.toggle('toolbar-collapsed', collapsed);
+  toolbar.dataset.collapsed = String(collapsed);
+  btnToolbarExpand.setAttribute('aria-expanded', String(!collapsed));
+  btnToolbarCollapse.setAttribute('aria-expanded', String(!collapsed));
+  repositionPerformanceHud();
+}
+
+function handleToolbarCollapseToggle(collapsed: boolean): void {
+  applyToolbarCollapsed(collapsed);
+  window.requestAnimationFrame(() => (collapsed ? btnToolbarExpand : btnToolbarCollapse).focus({ preventScroll: true }));
 }
 
 function updateWindowControlsUi(): void {
@@ -869,6 +893,8 @@ function attachUiListeners(): void {
       case 'finger-draw': toggleFingerDraw(); break;
       case 'fullscreen': void handleFullscreenClick(); break;
       case 'toolbar-position': toggleToolbarPosition(); break;
+      case 'toolbar-collapse': handleToolbarCollapseToggle(true); break;
+      case 'toolbar-expand': handleToolbarCollapseToggle(false); break;
       case 'theme': toggleTheme(); break;
       case 'settings': void openSettingsDialog(); break;
       default: break;
@@ -1004,6 +1030,7 @@ controller = new DrawingController({
 attachUiListeners();
 applyTheme(settings.theme);
 applyToolbarPosition(settings.toolbarPosition);
+applyToolbarCollapsed(false); // transient UI state always starts expanded
 setPerformanceDiagnosticsEnabled(settings.performanceDiagnostics);
 applyFullscreenUi();
 updateWindowControlsUi();

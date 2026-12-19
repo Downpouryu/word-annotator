@@ -26,6 +26,18 @@ export function tbButton(action: string, iconName: string, label: string, extraC
     (pressed ? ' aria-pressed="false"' : '') + '>' + icon(iconName, 22) + '<span>' + label + '</span></button>';
 }
 
+export const TOOLBAR_COLLAPSE_ACTION = 'toolbar-collapse';
+export const TOOLBAR_EXPAND_ACTION = 'toolbar-expand';
+
+/** Explicit collapse/expand controls (touch-first; there is no hover auto-hide). */
+export function toolbarCollapseButtonMarkup(): string {
+  return tbButton(TOOLBAR_COLLAPSE_ACTION, 'toolbarCollapse', '收起', 'tb-btn-collapse', '收起工具栏为窄把手条，扩大文档视口');
+}
+
+export function toolbarExpandButtonMarkup(): string {
+  return tbButton(TOOLBAR_EXPAND_ACTION, 'toolbarExpand', '展开', 'tb-btn-expand toolbar-expand-btn', '展开完整工具栏');
+}
+
 /** Label/icon describe the action (target position), not the current state. */
 export function toolbarPositionAction(position: ToolbarPosition): { label: string; iconName: 'toolbarBottom' | 'toolbarTop'; title: string } {
   return position === 'top'
@@ -111,6 +123,7 @@ export function buildToolbarHtml(): string {
       toolbarPositionButtonMarkup('top'),
       tbButton('theme', 'moon', '深色主题', '', '切换浅色 / 深色主题', false,),
       tbButton('settings', 'sliders', '防误触', '', '触控与防误触设置：手掌接触面积阈值'),
+      toolbarCollapseButtonMarkup(),
     '</div>',
     '<div class="tb-group tb-group-colors" role="group" aria-label="颜色">',
       '<div class="swatches" role="group" aria-label="预设颜色">' + PRESET_COLORS.map(swatchMarkup).join('') + '</div>',
@@ -120,5 +133,6 @@ export function buildToolbarHtml(): string {
       '</label>',
       '<div class="recent-colors" id="recentColors" role="group" aria-label="最近使用颜色">' + recentInnerMarkup([]) + '</div>',
     '</div>',
+    toolbarExpandButtonMarkup(),
   ].join('');
 }

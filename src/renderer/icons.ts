@@ -33,6 +33,8 @@ const ICON_PATHS: Record<string, string> = {
   zoom: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>',
   toolbarBottom: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 14h18M8 18h8"/>',
   toolbarTop: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 10h18M8 6h8"/>',
+  toolbarCollapse: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 9l4-3 4 3M8 12h8M8 15l4 3 4-3"/>',
+  toolbarExpand: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 6l4 3 4-3M8 18l4-3 4 3M8 12h8"/>',
   circle: '<circle cx="12" cy="12" r="9"/>'
 };
 
