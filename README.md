@@ -18,6 +18,8 @@
 
 > 当前 exe 未做代码签名。Windows 可能显示 SmartScreen 提示（需“更多信息 → 仍要运行”）；这是未签名的开发构建，不是下载损坏。发布给最终用户前建议配置代码签名证书。
 
+> **GitHub 源码仓库说明**：这里跟踪源码、测试、示例文档和构建配置；`.gitignore` 排除的 `release/WordAnnotator.exe`、`dist/`、`test-results/` 是本地构建和验收产物，不随源码提交。克隆后先运行 `pnpm install`，用 `pnpm start` 启动开发版或 `pnpm run dist` 生成便携 exe。下文指向这些本地产物的截图、日志和 exe 相对链接，需在本地构建或重跑测试后查看。
+
 ![便携 exe 首次启动界面](test-results/portable-first-run.png)
 
 ## 功能

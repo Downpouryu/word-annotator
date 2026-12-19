@@ -3,8 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "description": "Windows 只读 Word 文档手绘批注白板（教学触控优化、绿色便携单文件）",
-  "author": "WordAnnotator",
+  "author": "Downpouryu <153342958+Downpouryu@users.noreply.github.com>",
   "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Downpouryu/word-annotator.git" },
+  "bugs": { "url": "https://github.com/Downpouryu/word-annotator/issues" },
+  "homepage": "https://github.com/Downpouryu/word-annotator#readme",
   "main": "dist-electron/main/main.js",
   "scripts": {
     "dev": "node scripts/dev.mjs",
