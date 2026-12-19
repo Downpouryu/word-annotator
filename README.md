@@ -40,7 +40,7 @@
 | 手指可画 | 开启后，在“绘制”模式下单指可以书写；会同时退出“仅笔模式”。关闭后单指只用于手势/浏览；触控笔与鼠标不受影响 |
 | 防误触设置 | “防误触”弹窗内可调手掌阈值（10–80，默认 30，步进按钮 ±5 + 滑块）；接触面的宽或高超过阈值即视为手掌并完全忽略；设置立即持久化 |
 | 全屏 | 进入真正的窗口全屏并隐藏应用标题栏，四边提供可拦截页面操作的应用内边缘保护区；退出后恢复 |
-| 工具栏位置 | “工具栏置底 / 置顶”一键切换，默认置顶保持原布局；置底时同一工具栏节点移到状态栏下方、文档视口外，状态栏仍在工具栏上方，底部留 16px 内边距；选择持久化，与全屏互不干扰。详见下方“工具栏置顶 / 置底” |
+| 工具栏位置 | “工具栏置底 / 置顶”一键切换，默认置顶保持原布局；置底时同一工具栏节点移到状态栏下方、文档视口外，状态栏仍在工具栏上方，底部留 16px 内边距；选择持久化，与全屏互不干扰。工具栏可收起成 40px 高的窄把手，只保留一个至少 132×56 的「展开」按钮，文档视口随即增高；每次启动默认展开，收起状态不写入设置。详见下方“工具栏置顶 / 置底” |
 | 主题 | 浅色/深色两套高对比主题，选项持久化 |
 | 无障碍/触控 | 所有可点击工具栏控件最小 56×56 CSS px；按钮带中文文字标签、`title`、`aria-label`/`aria-pressed`；模态框不点遮罩关闭，避免误触丢内容 |
 
@@ -48,13 +48,13 @@
 
 ## 实时笔迹：双层画布与增量绘制
 
-- **静态层 `canvas.ink-base`**：所有已提交笔画的位图缓存。`pointerdown`/`pointermove` 期间完全不动它；`pointerup` 时才把当前笔画写入 `AnnotationStore`（此时才产生一条撤销历史），并把它画到静态层一次。撤销/重做/擦除/缩放只重建受影响的页面静态层。
-- **动态层 `canvas.ink-live`**：只叠加尚未提交的湿墨。每条活跃笔画（按 `pointerId` 独立）维护 `lastPaintedIndex`，即已经画进动态层的源点数。rAF 的 `flushLive()` 只把该笔新增的 `[lastPaintedIndex, points.length)` 交给 `drawLiveStrokeIncrement` 追加，画完把索引更新为 `points.length`。**常规 pointermove/rAF 刷新不调用 `clearRect`、不遍历旧点、不 slice 全量点集、不重画已提交历史**；每帧成本只与本帧新增点数有关，与当前笔画已经多长无关。多指并发时每条笔的索引独立推进，互不清除。
-- **平滑的增量曲线**：每个新增采样点 i 只贡献下一小段：以上一采样点 `p[i-1]` 为控制点，用 `quadraticCurveTo` 从上一条 `mid(p[i-2], p[i-1])` 画到 `mid(p[i-1], p[i])`；相邻段在各自中点相接且切线连续。开头是 `p0 → mid(p0,p1)` 的短线。动态层有意收在最近两点的中点，不预画最后半段，因此下一帧不需要擦除或重画任何已经画好的墨；`pointerup` 时 `drawWholeStroke` 用同一分段几何补上最后半段到最新采样点。静态层、撤销/重做、缩放重建也使用同一套平滑几何，抬笔不会发生形状跳变。压力线宽按段应用到对应二次曲线；动态画笔在 `pointerdown` 先画不透明圆点。
-- **事件时序**：`pointerdown` 创建笔画并调用 `scheduleLiveFlush()`；每个 `pointermove` 追加采样后立即标记页面脏并再次调度 `requestAnimationFrame`（若本帧已有请求则合并）。rAF 回调只在有新增点时追加增量，一帧最多一次；不使用 `setTimeout`/`debounce` 调度实时绘制。鼠标、触控笔、手指及多指并发都走这一条路径。
+- **静态层 `canvas.ink-base`**：所有已提交笔画的位图缓存。`pointerdown`/`pointermove` 期间完全不动它；正常 `pointerup` 先把当前笔画排入下一动画帧的提交队列，届时才写入 `AnnotationStore`（此时才产生一条撤销历史）并画到静态层一次。撤销/重做/擦除/缩放/清屏/切换或关闭文档与保存都会先用 `flushPendingCommits()` 结清队列。静态层仍只重建受影响页。
+- **动态层 `canvas.ink-live`**：只叠加尚未提交的湿墨。每条活跃笔画（按 `pointerId` 独立）维护 `lastPaintedIndex`，即已经画进动态层的源点数。增量 `flushLive()` 只把该笔新增的 `[lastPaintedIndex, points.length)` 交给 `drawLiveStrokeIncrement` 追加，画完把索引更新为 `points.length`。它由同步快路或 rAF 合并触发（见下条），但用同一个增量函数：**常规 pointermove/rAF 刷新不调用 `clearRect`、不遍历旧点、不 slice 全量点集、不重画已提交历史**；成本只与本批新增点数有关，与当前笔画已经多长无关。多指并发时每条笔的索引独立推进，互不清除。
+- **平滑的增量曲线**：每个新增采样点 i 只贡献下一小段：以上一采样点 `p[i-1]` 为控制点，用 `quadraticCurveTo` 从上一条 `mid(p[i-2], p[i-1])` 画到 `mid(p[i-1], p[i])`；相邻段在各自中点相接且切线连续。开头是 `p0 → mid(p0,p1)` 的短线。动态层平时收在最近两点的中点，不预画最后半段，所以后续帧不需要擦除或重画任何已经画好的墨；**`pointerup` 在同一个事件处理器里调用 `drawLiveStrokeFinalTail` 补上最后半段到最新采样点**，与 `drawWholeStroke` 的前缀几何相同。荧光笔的湿墨是半透明整笔一次叠色，`pointerup` 同步用 `redrawLiveLayerWithFinished` 把已完成笔按整笔单一路径重画、其他活跃笔仍按各自增量前缀重画，避免用尾段二次 alpha。静态层、撤销/重做、缩放重建也使用同一套平滑几何，抬笔不会发生形状跳变。压力线宽按段应用到对应二次曲线；动态画笔在 `pointerdown` 同步先画不透明圆点（复用现有 `drawLiveStrokeIncrement(…, 0)` 的首点路径）。
+- **事件时序（跟手性）**：`pointerdown` 在同一个事件处理器里把起手圆点同步画到 live（钢笔圆点 alpha 实测 255）。每个 `pointermove` 追加采样后立即标记页面脏并调用 `flushLiveSoon()`：若距上次**同步**绘制已 ≥4 ms 且没有挂起的 live rAF，就立即同步 `flushLive()`；否则只调度一次 rAF 合并，回调里也只追加新样本。rAF 合并不推进 4 ms 同步节流时间戳，否则紧贴每帧 rAF 之后到达的输入会永远显得“太新”而饿死同步快路。高频移动最多每 4 ms 同步一次，其余交 rAF；不使用 `setTimeout`/`debounce`。`pointerup` 先同步补完可能挂起的移动前缀与终点，再把 store 提交与 static 绘制排到下一动画帧（不阻塞抬笔事件）；该窗口内撤销、保存、打开其它文档、关闭、缩放等入口都有 `flushPendingCommits()` 屏障。鼠标、触控笔、手指及多指并发共用这一路径；被取消的湿墨、激光笔仍不提交。
 - **高频采样**：`pointermove` 优先遍历 `event.getCoalescedEvents()` 的每个样本，并把派发事件本身补为最后一个样本（防止某些 Chromium 版本只返回较早的合并样本）；采样间距阈值为 0.6 个页面逻辑像素，既滤掉亚像素抖动，也避免慢速曲线出现明显折线。
 - **指针捕获**：在 `pointerdown` 对 `canvas.ink-live` 调用 `setPointerCapture(event.pointerId)`，使笔滑出画布/页面时仍持续收到该指针的 `pointermove`；`pointerup`/`pointercancel`/失去捕获时释放。事件仍通过事件冒泡到达 viewport 上的统一监听，所以原有笔优先、手掌忽略和手势规则不变。
-- **抬笔、并发与整层清理**：正常单笔 `pointerup` → `store.addStroke`（产生撤销记录）→ `commitStrokeToBase` 只把这一笔画入静态层一次 → 清空动态层。多笔并发时，不透明 **pen** 抬笔后其副本可留在动态层（刚提交到静态层的副本像素相同、不透明，不是残影）直到该页最后一个活跃笔画抬笔，期间其他书写者继续增量追加，不因清理一支笔而擦掉或整条重画别人的湿墨；本页最后一位抬笔后才整层清空。半透明 **荧光笔** 不能与静态副本重复叠加，所以荧光笔抬笔若还有别的活跃笔画，会清空动态层并只把剩余活跃笔画按增量前缀重画。`pointercancel`、窗口失去焦点/失去 pointer capture、进入双指手势取消第一指湿墨时，取消的墨不进入 store，并清空动态层（只重画剩余活跃笔画）。撤销/重做/擦除/清屏及导致 canvas backing 重建的缩放、窗口 resize、页面尺寸变化走完整重建（静态层受影响页 + 动态层活跃前缀，同步更新每笔 `lastPaintedIndex`）；这些都不是实时 move 路径。**常规 `flushLive()` 中没有整层 `clearRect`。**
+- **抬笔、并发与整层清理**：正常单笔 `pointerup` 先同步补齐 live 终点；下一动画帧的 pending 提交再 `store.addStroke`（产生撤销记录）→ `commitStrokeToBase` 只把这一笔画入静态层一次 → 清空动态层（若同页仍有其他活跃不透明 pen，保留其 live 副本）。多笔并发时，不透明 **pen** 抬笔后其副本可留在动态层（刚提交到静态层的副本像素相同、不透明，不是残影）直到该页最后一个活跃笔画抬笔，期间其他书写者继续增量追加，不因清理一支笔而擦掉或整条重画别人的湿墨；本页最后一位抬笔后才整层清空。半透明 **荧光笔** 不能与静态副本重复叠加，所以荧光笔抬笔同步重绘动态层（已完成笔整笔单一路径、剩余活跃笔按各自增量前缀），随后静态提交与动态层重建在同一个提交回调里完成，不留下双 alpha。`pointercancel`、窗口失去焦点/失去 pointer capture、进入双指手势取消第一指湿墨时，取消的墨不进入 store，并清空动态层（只重画剩余活跃笔画）。撤销/重做/擦除/清屏及导致 canvas backing 重建的缩放、窗口 resize、页面尺寸变化走完整重建（静态层受影响页 + 动态层活跃前缀，同步更新每笔 `lastPaintedIndex`）；这些都不是实时 move 路径。**常规增量 `flushLive()` 中没有整层 `clearRect`。**
 - **不强制回流、不产生大数组**：每笔在 `pointerdown` 用 `capturePageInputMapping` **只读一次** `getBoundingClientRect` 并把左右/上下偏移与 x/y 缩放缓存到 `LiveStroke.mapping`；后续所有合并样本、move 与 rAF 只读这个缓存。`flushLive` 不再构造整条点集的数组或对象，只做数值索引循环与 O(1) 的上下文状态设置。性能 E2E 在 pointerdown 之后逐帧计数确认 `getBoundingClientRect`、`getComputedStyle`、`offsetWidth/offsetHeight` 都是 0 次。
 - **DPR 钳制与尺寸变更**：`canvas.ink-base`/`canvas.ink-live` 的 backing 由纯函数 `computeCanvasBacking` 计算：有效 DPR 先钳到 **min(devicePixelRatio, 1.5)**；若宽度仍超过 **4096 设备像素**，再把有效 DPR 按比例降到 `4096 / (pageWidth × zoom)`，宽度硬钉在 4096，高度用同一个有效 DPR 保持页面比例。上下文变换为 `bw / pageWidth` 与 `bh / pageHeight`，绘制上下文始终用页面逻辑坐标，因此降采样只影响光栅密度，不改变坐标或对齐。不同实际 DPR 的有效值可在同一次绘制后取不同 `sx/sy`，无需改任何坐标代码。1.5 是逐级实测后确定的最终上限（见下方“书写瓶颈诊断与最终取舍”）：它比 2× 每层少约 43.8% 的像素，同时仍以约 1.5 个设备像素表示每个 CSS 像素；4096 硬上限保留，用于更宽的页面。 
 - **缩放/resize 只防抖重建 canvas backing**：`applyZoom`（包括每个 ±10% 按钮）与 window resize 用 120 ms 尾部防抖的 `scheduleSizeSettle`，连续点击只在最后一次静默后执行一次 `refreshLoadedPages`/`renderPage`；新的 pointerdown 会先 `flushPendingSizeChanges` 把待处理重建结清再捕获映射；活跃笔画或双指手势期间到达的尺寸变化会推迟到最后一个活跃笔画结束/手势结束后重建。`pointermove` 和增量 rAF 不触发任何 canvas 尺寸重建。手势中的 pinch 仍在结束时一次性重建。
@@ -182,7 +182,7 @@ pnpm run dist
 
 ```powershell
 pnpm test                 # Vitest：22 个单元测试（4 个文件），约 0.5 s
-pnpm run test:e2e         # 真实 Electron 窗口的 E2E：smoke → core → dialogs → window → toolbar-position → touch → live → perf
+pnpm run test:e2e         # 真实 Electron 窗口的 9 套 E2E：smoke → core → dialogs → window → toolbar-position → touch → live → perf → feel
 pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会启动便携 exe 并通过 CDP 检查
 ```
 
@@ -190,8 +190,9 @@ pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会�
 - E2E 用 `playwright-core` 的 Electron 驱动真实 Chromium 窗口；测试临时目录创建数据目录并把 fixture 复制到临时目录，**不会污染仓库中的 fixture 或改写原文件**。touch 用例通过合成 PointerEvent（touch/pen 的 pointerType、width、height、pressure、pointerId）驱动，在没有实体触控硬件时覆盖状态机。
 - `tests/portable-check.mjs` 会把 release exe 复制到全新临时目录，带远程调试端口启动，连接实际页面检查界面；验证 `data\profile/logs/crashes` 生在 exe 同目录、日志写 `packaged=true` 和正确的 dataRoot、`%APPDATA%\WordAnnotator` 没有被创建、然后通过界面 IPC 正常关闭。它不依赖测试专用数据目录环境变量。
 - 实时笔迹用例 [tests/e2e-live.mjs](tests/e2e-live.mjs) 用 Playwright 真实鼠标按下并在**尚未 mouseup** 时读取 `canvas.ink-live` 的 alpha 像素，逐次确认 pointermove 已经画出新端点；再用合成 pen/touch 输入重复验证，并模拟 DPR 2（由 1.5× 上限钳制）。
-- 工具栏位置用例 [tests/e2e-toolbar-position.mjs](tests/e2e-toolbar-position.mjs)：真实点击切换后验证同一工具栏 DOM 节点/按钮顺序/换行，顶/底所有控件≥56×56 且命中区域完整；底栏在状态栏下方且留 16px，滚轮只滚文档、顶/底栏不动；底栏绘图/保存/撤销/重做/缩放/滚动/清屏/模式切换；全屏内往返切换位置；退出全屏及两次重启后位置与批注保持。截图 [e2e-toolbar-top.png](test-results/e2e-toolbar-top.png)、[e2e-toolbar-bottom.png](test-results/e2e-toolbar-bottom.png)、[e2e-toolbar-bottom-fullscreen.png](test-results/e2e-toolbar-bottom-fullscreen.png)。
+- 工具栏位置用例 [tests/e2e-toolbar-position.mjs](tests/e2e-toolbar-position.mjs)：真实点击切换后验证同一工具栏 DOM 节点/按钮顺序/换行，顶/底所有控件≥56×56 且命中区域完整；底栏在状态栏下方且留 16px，滚轮只滚文档、顶/底栏不动；底栏绘图/保存/撤销/重做/缩放/滚动/清屏/模式切换；全屏内往返切换位置；退出全屏及两次重启后位置与批注保持。**本轮扩展收起**：真实点「收起」验证只有唯一「展开」（132×56、中心可命中）、toolbar 高40、顶/底几何和视口增量、状态栏仍显示文件/页码/缩放、普通按钮和分组不可见；收起期间用隐藏按钮程序化 click 做底栏绘图/保存/撤销/重做/缩放/滚轮 scrollTop/清屏确认与取消/撤销；展开后同一节点/顺序/高度/命中恢复；顶底全屏均测；无文档收起关闭后重开、有文档收起关闭后重开都验证默认完整展开，位置仍按原 `toolbarPosition` 恢复，设置无 `toolbarCollapsed`。截图 [e2e-toolbar-top.png](test-results/e2e-toolbar-top.png)、[e2e-toolbar-bottom.png](test-results/e2e-toolbar-bottom.png)、[e2e-toolbar-bottom-fullscreen.png](test-results/e2e-toolbar-bottom-fullscreen.png)、[e2e-toolbar-collapsed-bottom-drawn.png](test-results/e2e-toolbar-collapsed-bottom-drawn.png)。
 - 性能/高 DPI 用例 [tests/e2e-perf.mjs](tests/e2e-perf.mjs)：把 `devicePixelRatio` 模拟为 3 验证两层 backing 都按最终 1.5× 钳制；通过真实“设置 → 性能诊断”开关启用一次性采集，断言 GPU 已启用硬件加速、CDP 层树与 CSS/设备 bounds、flush/rAF 统计；验收 dtMedian ≤17.5 ms、第 1 与第 21 条中位差 <3 ms；双并发 pen 的独立增量、抬笔提交与保留另一个人的湿墨；多帧批次荧光笔的实时 alpha 接缝；双指手势进入时第一指湿墨取消后零残影；5.25 秒绕 10 圈的长曲线逐帧统计；21 条各 120 次移动的长笔画（保存后均 ≥100 点）并比较第 1 与第 21 条；DPR3 + 300% zoom 仍按 1.5× 生成 backing（这个竖版 fixture 为 3572×5051，未触及 4096；宽页硬上限由单元测试覆盖）。指标见下方“已实际验证的范围”。
+- 跟手性用例 [tests/e2e-feel.mjs](tests/e2e-feel.mjs)：F1 `pointerdown` 同步首点、F2 多次 `setTimeout(8)` 移动逐次确认最新中点已画、F3 `pointerup` 同步补尾与下一 rAF 静态提交、F4 三笔短间隔及同一任务紧急再落笔、F5 抬笔同任务立即真实保存/撤销屏障、无迟到的 rAF 僵尸笔；同时验证原 `.docx` 哈希与最终 sidecar。数据见上方“本轮复测”。日志 [e2e-feel.log](test-results/e2e-feel.log)。
 - 截图与最近一次测试日志在 `test-results/`；实时书写中（仍按住、状态栏仍为“无未保存改动”）见 [e2e-live-in-progress.png](test-results/e2e-live-in-progress.png)，多指并发中见 [e2e-perf-concurrent-in-progress.png](test-results/e2e-perf-concurrent-in-progress.png)，实时荧光笔见 [e2e-perf-highlighter-in-progress.png](test-results/e2e-perf-highlighter-in-progress.png)，带批注状态见 [e2e-touch-final.png](test-results/e2e-touch-final.png)。
 
 ## 书写瓶颈诊断与最终取舍
@@ -263,6 +264,20 @@ pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会�
 - **仍不能证明的**：输入为页面合成 PointerEvent，无实体高 DPI 触控屏/压感笔/白板投屏链路；`inputLatency` 止于 JS 提交，不含 GPU 排队、扫描输出和面板响应；上面是单一机器多次运行，有波动，不是其它硬件的帧率承诺。
 
 
+### 本轮复测：同步起手/增量的跟手性（实测）
+
+新增 [tests/e2e-feel.mjs](tests/e2e-feel.mjs)，在真实 Electron 窗口用合成 PointerEvent 把“输入事件处理器开始执行 → 像素已可读”按同一任务内的时间对齐。延迟口径是 `dispatchEvent()` 返回时的耗时；随后的 `getImageData` 只用来确认 alpha，**不计入延迟**（它本身是昂贵的观察操作）。完整套件最终日志 [e2e-suite.log](test-results/e2e-suite.log) 的实测（独立复测见 [e2e-feel.log](test-results/e2e-feel.log)）：
+
+- **F1 起手点立即有墨**：`pointerdown` 同一宏任务里 live 目标像素 alpha **255**、base **0**；处理器耗时 **0.8 ms**。
+- **F2 移动中点增量不必等下一帧**：按名义 `setTimeout(8)` 连续 12 次移动（Windows 下实际相邻派发中位间隔 **13.7 ms**）。`dispatchEvent` 延迟中位 **0.1 ms**、最大 **0.4 ms**，每次读取到的最近移动中点 live alpha 都属于该段（`minAlpha=255`）。
+- **F3 抬笔立即补终点，提交下一帧到达**：最后一次移动前 live/base 目标 alpha 为 0/0；`pointerup` 返回后立刻是 live **255** / base **0**，不用等下一次移动或重绘。下一动画帧后 base **255** / live **0**，本次测得从抬笔到静态提交完成 **0.5 ms**（调度语义仍是下一 rAF，不是强制同步布局或人为 flush）。
+- **F4 连续三笔都从第一点起手**：相隔 20 ms 的三次 `pointerdown` 当场 live alpha 全为 **255**，三次起手耗时分别 0.1/0.3/0.0 ms；第三笔记账尚未提交完的同一任务里立刻按下下一笔，起手耗时 **0.1 ms**、live alpha **255**，两笔不串墨或漏笔。
+- **F5 抬笔后的延迟提交不丢保存/撤销**：抬笔同一任务立刻点真实“保存”，屏障先把队列提交完，sidecar 含最后第 **8** 笔（该笔 4 个点）；另一支未保存脏笔抬笔后立刻点真实“撤销”，撤销目标是刚抬的笔，base/live 起点均为 0 且不残留迟到的 rAF 复活；重做后最终保存 **9** 笔，原 `.docx` SHA-256 不变。
+- **旧性能/诊断用例同步复测仍过**（完整最终 `e2e-suite.log`；独立复测 [feel-perf.log](test-results/feel-perf.log) 同向通过）：5 秒长曲线 rAF 间隔中位 **12.9 ms**（≤17.5）、P95 15.25、最大 18.7（独立复测14.3 / 16.82 / 19.4）；逐帧 live `stroke` 中位/P95/最大仍 **1/1/1**，没有改平滑几何或增加每帧重画。启用性能诊断/HUD 时 `inputLatency`（`PointerEvent.timeStamp` → 完成增量 flush，含排队的 rAF 合并样本）计数 378：中位 **0.0 ms**、P95 **0.1**、最大 **9.5**（独立复测 count345，中位0.1、P95 0.2、最大2.4），较此前同一 HUD 口径的中位 13–14 ms 明显缩短；丢帧 2/378≈0.5%。按住时 HUD 实测 `实时 150 fps`、`本次输入→像素 0.0 ms`。第 1/21 条长笔画仍每帧 6 次 stroke，两者每笔都 119 quadratic+120 stroke，rAF 中位 12.7→12.55 ms（验收要求 <3）；并发笔、半透明荧光笔、取消墨、DPR/缩放断言全过。
+
+边界：这测的是本机 Electron 的 JS 事件处理结束到 `flushLive()` 写完，不是光栅/GPU/扫描输出或面板的最终光子出现时间；合成 PointerEvent 只能证明应用路径，不能代替实体白板笔/屏幕的端到端手感验收。HUD 数字随运行负载波动，不是跨硬件帧率承诺。同步快路用 4 ms 最小间隔限制最坏主线程负担（最多约 250 次/秒，其余交 rAF 合并）；低到 8 ms 名义间隔的自动化在 Windows 上实际约 14 ms，不代表对所有硬件采样率的保证。
+
+
 ## 工具栏置顶 / 置底
 
 工具栏“视图与设置”组的「工具栏置底 / 置顶」按钮（`data-action="toolbar-position"`，≥56×56、带文字/title/aria-label/对应方向 SVG 图标）切换 `settings.toolbarPosition`；默认 `top` 与原布局完全一致。
@@ -270,15 +285,17 @@ pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会�
 - **顶**：原结构 `appHeader（titlebar + toolbar）→ viewport → statusbar`，按钮文案「工具栏置底」。
 - **底**：不是复制一份工具栏或视觉覆盖，而是把**同一个 toolbar 节点**移到 statusbar 后，最终 flex 顺序 `titlebar → viewport → statusbar → toolbar`。状态栏始终在工具栏上方，工具栏在滚动视口外；`.app` 高 `100dvh` 底部留 16px 安全内边距，底部栏用内阴影分隔避免几何偏移。按钮文案变「工具栏置顶」。
 - 位置切换保留原按钮顺序、相对换行/尺寸；E2E 同时检查顶/底每个可操作控件 ≥56×56、中心命中在工具栏内、文本不被裁切，且顶部/底部工具栏宽高与各按钮相对偏移一致。持久化写入现有 `settings.json`，重启恢复；全屏仅隐藏标题栏，不重置位置，全屏时也能切换，退出后保留用户选择。
-- E2E 还覆盖底栏真实笔迹的保存/可见性、sidecar、clean/dirty、undo/redo、缩放、滚轮只滚动文档而三栏几何不变、模式切换、清屏确认（模态居中且取消/确认/撤销正确）、全屏往返、退出全屏恢复1600×1000且原 `.docx` SHA-256 不变、两次重启保留位置与既有批注。运行日志 [r2-e2e-toolbar-position.log](test-results/r2-e2e-toolbar-position.log)。
+- E2E 还覆盖底栏真实笔迹的保存/可见性、sidecar、clean/dirty、undo/redo、缩放、滚轮只滚动文档而三栏几何不变、模式切换、清屏确认（模态居中且取消/确认/撤销正确）、全屏往返、退出全屏恢复1600×1000且原 `.docx` SHA-256 不变、两次重启保留位置与既有批注。运行日志 [r2-e2e-toolbar-position.log](test-results/r2-e2e-toolbar-position.log)（上一轮）。
+- **收起成窄把手（本轮）**：「视图与设置」组增加 `data-action="toolbar-collapse"` 的「收起」按钮。真实点击后**仍是同一个 toolbar 节点**，加 `toolbar-collapsed` class 和 `data-collapsed="true"`；工具栏矩形高 **40 px**，标题栏/状态栏（文件名、页码、缩放、未保存状态）保留，所有常规按钮和分组隐藏，只显示最后一个 `.toolbar-expand-btn`（`data-action="toolbar-expand"`，文字「展开」）作为唯一可见控件。展开按钮 **132×56 px**（触控高度 ≥56），水平居中；顶置时 toolbar 为 y=56..96、展开按钮 y=56..112，借标题栏下沿在视口上方多出的 16px 提供触控高度；底置时 toolbar 为 y=944..984、按钮 y=944..1000（利用底部 16px 内边距，不越出 1600×1000 窗口）。实测顶置视口由 753 增至 **849**（136−40=96）、底置视口由 737 增至 **833**（136−40=96）；页面内容/viewport 顶部和状态栏不移动。
+- 收起状态是**临时 UI 状态**，只在 `main.ts` 内存中，不加入 `AppSettings`，不读写 `toolbarCollapsed`；每次启动/窗口重开默认完整展开。位置切换只移动同一节点，不改变收起状态；顶置、底置、全屏顶置/底置四种情况都能收起/展开，退出全屏后位置照常保留。展开后原按钮顺序/最近颜色/布局和视口高度逐项恢复，命中区域仍全过。收起时真实触控只能点「展开」；E2E 用隐藏按钮的程序化 click 验证了底栏收起时的底栏绘图/保存/撤销/重做/缩放/滚动与清屏确认后仍对齐（这些不是用户可点的替代路径），恢复展开后再走真实命中。截图：[顶置收起](test-results/e2e-toolbar-collapsed-top.png)、[底置收起](test-results/e2e-toolbar-collapsed-bottom.png)、[底置全屏收起](test-results/e2e-toolbar-collapsed-bottom-fullscreen.png)、[顶置全屏收起](test-results/e2e-toolbar-collapsed-top-fullscreen.png)、[展开后三笔恢复](test-results/e2e-toolbar-expanded-bottom-after-collapse.png)；本轮最终日志 [e2e-toolbar-position-collapse.log](test-results/e2e-toolbar-position-collapse.log)。
 
 ## 已实际验证的范围
 
 以下均为本机真实运行结果（不是仅代码审阅）：
 
 - **构建**：`pnpm run build` 成功；主进程和渲染器 TypeScript 严格检查通过；Vite 生成 `dist/`；`pnpm run dist` 成功生成 x64 portable 单文件。
-- **单元测试**：4 个测试文件 **22/22** 通过（新增工具栏位置默认/持久化/非法值清理；最终日志 [final-unit.log](test-results/final-unit.log)）。
-- **Smoke（真实 Electron）**：启动无 pageerror、`window.wordApp` 桥存在、1600×1000 下工具栏 27 个初始按钮全部可见（原26个 + 位置切换；使用颜色后最近颜色槽还可能多一个按钮）；所有可点击控件命中区域 ≥56×56；数据目录的 profile/logs/crashes 创建。最终完整套件日志 [e2e-suite.log](test-results/e2e-suite.log) 全绿。
+- **单元测试**：4 个测试文件 **22/22** 通过，覆盖 AnnotationStore、输入策略、设置清理与 canvas backing（含上轮工具栏位置默认/持久化/非法值清理；最终日志 [final-unit.log](test-results/final-unit.log)）。
+- **Smoke（真实 Electron）**：启动无 pageerror、`window.wordApp` 桥存在；1600×1000 默认展开时 `#toolbar button` 的 DOM 计数为 **29** = 原26个 + 位置切换 + 收起 + DOM 中隐藏的展开按钮，即初始可见28个（使用颜色后最近颜色槽还可能多一个按钮）；展开态所有可点击控件命中区域 ≥56×56。数据目录的 profile/logs/crashes 创建。最终完整套件日志 [e2e-suite.log](test-results/e2e-suite.log) 全绿。
 - **核心 E2E（真实 Electron + Playwright 鼠标）**：6 页 fixture 正确显示标题/正文/表格，滚动到第 2 页后嵌入图片 naturalWidth>0，并验证 ±1 页虚拟化；鼠标画两笔（红 6 px、蓝 4 px），保存后 sidecar 的颜色/宽度/点数据正确且不含运行时 id；原 docx SHA-256 前后一致；撤销/重做时对应 canvas 像素消失/恢复且脏状态精确回到保存点；清屏取消/确认/撤销/重做/清屏后新画再逐步撤销；缩放 195%→185%→195% 后两笔像素仍贴合页面，canvas backing 与当前缩放 × DPR 一致；滚轮纵滚、水平分量丢弃、Ctrl+滚轮不缩放；干净关闭无弹窗；重新启动后两笔恢复、可继续画第三笔；脏关闭分别走取消（保留编辑）、不保存（sidecar 不变且进程退出）、保存（写第三笔后退出）；最终重开三笔全部可见、干净关闭。
 - **实时笔迹 E2E**：真实 Playwright 鼠标下按住拖动画曲线，在 `pointerup` 之前读取到 `canvas.ink-live` 上每个新端点的 alpha（pointerdown 先出现湿墨点，`pointermove` 后整个当前笔画保留并增长，静态 `ink-base` 仍为空、保存按钮仍未变脏、撤销仍禁用）；抬笔后仅该笔进入静态层、动态层清零、撤销栈才出现该笔。第二条笔画按住时第一条已在静态层保留而动态层只绘制当前笔；撤销一次只删第二条、重做恢复。缩放 195%→185% 后新画实时出现，保存的页面逻辑坐标与落笔位置一致；滚动 `scrollTop=350` 后同样验证实时显示和页面坐标对齐。合成 pen 与 touch 各验证 pointermove 实时湿墨、palm 不产生湿墨、悬停笔/按下笔时手指不产生实时湿墨也不干扰笔迹。将 `window.devicePixelRatio` 模拟为 2 并派发 resize 后，base/live backing 约等于 CSS 尺寸×1.5（最终上限钳制后的有效 DPR），DPR2 下的实时笔迹可读且抬笔后与指针落点对齐。
 - **上一轮最终 1.5× 验收记录（下述数值与截图保留作历史对照；本轮重新运行的同用例以最终日志为准）——增量绘制/性能/高 DPI E2E（真实 Electron；输入由 Playwright 或合成 PointerEvent 驱动）**：
@@ -291,11 +308,11 @@ pnpm run test:portable    # 先确保 release/WordAnnotator.exe 已生成；会�
   - DPR3 再把缩放点到 300%：页面 rect 约 2381.16×3367.55 CSS px，DPR 仍为 3，两层 backing 均按最终 1.5× 有效 DPR 生成 **3572×5051**（高=圆整(CSS 高×1.5)，宽高比误差 <0.002）。这个竖版 fixture 此时未触及 4096；更宽的 1100 CSS px 页面在同为 300%/DPR3 时由 `computeCanvasBacking` 单元测试验证宽度钉在 **4096**、有效 DPR≈1.241<1.5、高度用同一有效 DPR 等比降低。
   - 性能日志：[e2e-suite.log](test-results/e2e-suite.log)；截图为 [e2e-perf-concurrent-in-progress.png](test-results/e2e-perf-concurrent-in-progress.png)、[e2e-perf-highlighter-in-progress.png](test-results/e2e-perf-highlighter-in-progress.png)、[e2e-perf-gesture-cancel-before.png](test-results/e2e-perf-gesture-cancel-before.png)。
 - **上一轮最终 1.5× 书写诊断记录**：主进程日志 `gpu feature status` 的 `2d_canvas/gpu_compositing/opengl/rasterization` 均为 enabled；`gpu info settled`（等初始化稳定后的 `app.getGPUInfo('complete')`）为 NVIDIA GeForce RTX 3070、ANGLE D3D11（`gl=egl-angle,angle=d3d11`）、sandboxed=true。CDP 层树显示 `.pages` 为独立绘图层（layerId 30，nodeId/backendNodeId 有效，bounds CSS 1547.752×13523.434、设备 4643.256×40570.302，reasons=[WillChangeTransform]）；`canvas.ink-base[data-page-index="0"]` 与 `canvas.ink-live[data-page-index="0"]` 都是独立绘图层，CSS bounds 同为 `(21,243.7,1547.752,2188.936)`，设备 bounds 同为 `(63,731.1,4643.256,6566.808)`，reasons=[WillChangeTransform]、计算样式 `will-change: transform`；第 2 页未激活的两个 canvas `drawsContent=false`。本次 5 秒活跃书写报告的 `writingMs`≈5 s、`flushLive` 测量 344 次中位 **0 ms**/P95 0.1/最大0.4 ms，活跃 rAF 间隔 344 次中位 **16.6 ms**/P95 16.8/最大22.3 ms，报告内 dpr=3、zoom=195%、两层 backing 2322×3283。主进程 CDP 注解在 renderer 中零 DOM 读取；逐帧 probe 的 rect/style/offset 次数均为 0。
-- **本轮最终 E2E 全绿**：最终构建依次通过 smoke、core、dialogs、window、toolbar-position、touch、live、perf 八套真实 Electron 用例（[e2e-suite.log](test-results/e2e-suite.log)，`All end-to-end suites passed.`）；unit 4 文件22/22。最终 HUD-enabled perf 报告：inputLatency count372、中位13.0/P95 15.2/最大17.0 ms；droppedFrames 0/373；flush中位0/P95 0.1/最大0.1 ms；trace现代阶段仍给全9项，legacy如实不可用。工具栏位置与既有回归均在同一最终构建通过。
+- **本轮最终 E2E 全绿**：最终构建依次通过 smoke、core、dialogs、window、toolbar-position、touch、live、perf、feel **九套**真实 Electron 用例（[e2e-suite.log](test-results/e2e-suite.log)，末行 `All end-to-end suites passed.`）；unit 4 文件22/22。最终 HUD-enabled perf 报告：inputLatency count378、中位0.0/P95 0.1/最大9.5 ms；droppedFrames 2/378≈0.5%；flush中位0/P95 0.1/最大0.2 ms；长曲线 dtMedian12.9 ms；trace现代阶段仍给全9项，legacy如实不可用。工具栏位置、收起与既有回归均在同一最终构建通过。
 - **输入状态机 E2E（合成 PointerEvent，非实体硬件）**：单指绘制；75×55 的 palm 被忽略；荧光笔 alpha≈0.36、宽度 26.4（12×2.2）；激光点按下出现/松手消失且不产生 sidecar 记录；笔压力 0.2–1 被保存；关闭“手指可画”及开启“仅笔模式”均阻止手指而笔照常绘制；笔悬停阻止 touch 湿墨且笔自身照常画；320 ms 内双指手势从 195% 缩到 122% 且取消第一指湿墨，纯平移（距离不变）只滚动视图，第二根手指按同向移动不缩放；全部抬手后单指可继续；错开 430 ms 的两位手指书写者同时得到红 6 px 与蓝 8 px 两笔；两个并发 pen 指针各得紫 5 px 与绿 3 px 两笔；历史绿笔被橡皮擦整笔删除，undo 后像素回来、redo 再次删除。
 - **窗口 E2E**：`tests/e2e-window.mjs` 在真实 Electron 窗口点“全屏”，确认进入全屏后窗口变为 1920×1080、标题栏隐藏、按钮文字变为“退出全屏”；再点一次恢复 1600×1000、标题栏重新出现、按钮文字变回“全屏”。截图见 [e2e-fullscreen.png](test-results/e2e-fullscreen.png)。
 - **对话框 E2E**：篡改 sidecar 的 docHash 后“忽略批注”（空白层）与“仍然加载”（旧批注重叠）两条分支；损坏 JSON 的“取消打开”（文档保持未打开）与“继续打开（空白批注）”两条分支；未点保存前两种流程都不会覆盖原 sidecar。
-- **便携打包验收**：最终 `release/WordAnnotator.exe` 为 **86,723,577 字节**，SHA-256 `64ca59147dff913cc221c6dd990b11a3e45e27c676ee4e0bc3a88b99ea0d2940`。该 exe 在本轮扩展性能诊断与实时 HUD、去除实时 backdrop blur、工具栏置顶/置底功能后重新打包，并重新通过便携启动验收。从全新可写临时目录仅复制该 exe 后启动成功：窗口 1600×1000、浅色主题、27 个初始工具栏按钮、`window.wordApp` 可用、未打开文档状态正确；exe 旁生成 `data/`（profile/logs/crashes），日志为 `packaged=true` 且 dataRoot 指向 exe 旁目录；`%APPDATA%\WordAnnotator` 与 `word-annotator` 在启动前后均不存在/未被创建；通过界面请求正常关闭。便携启动还实际写出了 `gpu command switches`、稳定后的硬件 `gpu feature status` 等诊断日志。首次启动截图见 [portable-first-run.png](test-results/portable-first-run.png)，验收日志见 [portable-check.log](test-results/portable-check.log)。
+- **便携打包验收**：最终 `release/WordAnnotator.exe` 为 **86,716,999 字节**，SHA-256 `e0cd600780f085472e41d4db8ed2d957fa82da019880b01563913c166a7da975`。该 exe 在本轮加入同步起手/增量跟手性、窄工具栏把手（以及既有的性能诊断/HUD、去 blur、工具栏置顶/置底）后重新打包，并重新通过便携启动验收（[portable-check.log](test-results/portable-check.log)）。从全新可写临时目录仅复制该 exe 后启动成功：窗口 1600×1000、浅色主题、**29** 个 `#toolbar button`（默认展开时28个可见+隐藏展开）、`window.wordApp` 可用、未打开文档状态正确；exe 旁生成 `data/`（profile/logs/crashes），日志为 `packaged=true` 且 dataRoot 指向 exe 旁目录；`%APPDATA%\WordAnnotator` 与 `word-annotator` 在启动前后均不存在/未被创建；通过界面请求正常关闭。便携启动还实际写出了 `gpu command switches`、稳定后的硬件 `gpu feature status` 等诊断日志。首次启动截图见 [portable-first-run.png](test-results/portable-first-run.png)，验收日志见 [portable-check.log](test-results/portable-check.log)。
 
 ### 未验证 / 已知边界
 
